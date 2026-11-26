@@ -1,0 +1,33 @@
+import { expect, test } from "@playwright/test";
+test("NFR-01/04/08: RTL, navigation, offline local assets and keyboard", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  const external: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", request => { if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== "http://127.0.0.1:3100") external.push(request.url()); });
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(page.getByRole("heading", { name: "کارهای من", exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("home.png"), fullPage: true });
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByLabel("نام بخش", { exact: true }).fill("دستگاه");
+  await page.getByRole("dialog").getByRole("link", { name: "دستگاه‌ها", exact: true }).click();
+  await expect(page).toHaveURL(/\/units$/);
+  await expect(page.getByRole("heading", { name: "دستگاه‌ها", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: /شناسنامه نمونه/ }).click();
+  await expect(page).toHaveURL(/\/units\/demo$/);
+  await expect(page.getByRole("heading", { name: "HB-A150-05-00123" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("unit.png"), fullPage: true });
+  await page.getByRole("button", { name: "قطعات", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "قطعات نمونه" })).toBeVisible();
+  await page.getByRole("button", { name: "مستندات", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "هنوز سندی ثبت نشده" })).toBeVisible();
+  expect(external).toEqual([]);
+  expect(errors).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+test("NFR-09: liveness endpoint", async ({ request }) => {
+  const response = await request.get("/api/health");
+  expect(response.ok()).toBe(true);
+  expect(await response.json()).toMatchObject({ status: "ok", milestone: "M0" });
+});

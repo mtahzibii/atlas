@@ -1,0 +1,7 @@
+CREATE TABLE "SystemSetting" (
+  "key" TEXT NOT NULL,
+  "value" JSONB NOT NULL,
+  "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMPTZ(3) NOT NULL,
+  CONSTRAINT "SystemSetting_pkey" PRIMARY KEY ("key")
+);
