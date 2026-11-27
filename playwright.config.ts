@@ -9,16 +9,21 @@ const channel = process.env.ATLAS_BROWSER_CHANNEL ?? (
   process.platform === "win32" && existsSync("C:/Program Files/Google/Chrome/Application/chrome.exe")
     ? "chrome" : undefined
 );
+const port = Number(process.env.ATLAS_E2E_PORT??3100);
+if(!Number.isInteger(port)||port<1024||port>65535) throw new Error("Invalid ATLAS_E2E_PORT");
+const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
+  // Auth policy tests change global settings in the isolated test database.
+  workers:1,
   timeout: 90000,
   expect: { timeout: 15000 },
   testDir: "./tests/e2e",
-  use: { baseURL: "http://127.0.0.1:3100", trace: "retain-on-failure", channel },
+  use: { baseURL, trace: "retain-on-failure", channel },
   projects: [{ name: "desktop", use: { ...devices["Desktop Chrome"] } }, { name: "tablet", use: { ...devices["iPad (gen 7)"], defaultBrowserType: "chromium" } }],
   webServer: {
-    command: "npm run dev -- --port 3100",
-    url: "http://127.0.0.1:3100",
-    env: { ATLAS_E2E: "1" },
+    command: `npm run dev -- --port ${port}`,
+    url: baseURL,
+    env: { ATLAS_E2E: "1", ATLAS_E2E_PORT:String(port) },
     reuseExistingServer: false,
     timeout: 120000,
   },

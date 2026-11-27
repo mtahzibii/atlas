@@ -27,6 +27,14 @@ model User {
   roles UserRole[]
   sessions Session[]
   auditEvents AuditEvent[]
+  testBatches TestBatch[] @relation("TestBatchCreator")
+  testedParts TestedPart[] @relation("TestedPartCreator")
+  testedPartEvents TestedPartEvent[] @relation("TestedPartEventCreator")
+  testLogFiles TestLogFile[] @relation("TestLogCreator")
+  productionOrders ProductionOrder[] @relation("OrderCreator")
+  productionUnits ProductionUnit[] @relation("UnitCreator")
+  productionEvents ProductionEvent[] @relation("ProductionEventCreator")
+  orderFiles ProductionOrderFile[] @relation("OrderFileCreator")
 }
 
 model Role {
@@ -83,4 +91,307 @@ model AuditEvent {
   @@index([createdAt])
   @@index([entity, entityId])
   @@index([actorId])
+}
+
+model PartCategory {
+  id String @id @default(uuid())
+  name String @unique
+  serialPolicy String @default("REQUIRED")
+  requiresTest Boolean @default(false)
+  active Boolean @default(true)
+  createdById String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  parts PartModel[]
+}
+
+model PartModel {
+  id String @id @default(uuid())
+  categoryId String
+  category PartCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  partNumber String @unique
+  name String
+  manufacturer String @default("")
+  description String @default("")
+  active Boolean @default(true)
+  createdById String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  alternativesFrom PartAlternative[] @relation("AlternativeFrom")
+  alternativesTo PartAlternative[] @relation("AlternativeTo")
+  testBatches TestBatch[]
+  testedParts TestedPart[]
+}
+
+model PartAlternative {
+  id String @id @default(uuid())
+  fromId String
+  toId String
+  from PartModel @relation("AlternativeFrom", fields: [fromId], references: [id], onDelete: Restrict)
+  to PartModel @relation("AlternativeTo", fields: [toId], references: [id], onDelete: Restrict)
+  createdById String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([fromId, toId])
+}
+
+model Customer {
+  id String @id @default(uuid())
+  name String @unique
+  code String? @unique
+  description String @default("")
+  active Boolean @default(true)
+  createdById String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  boms BomVersion[]
+  productionOrders ProductionOrder[]
+  productionUnits ProductionUnit[]
+}
+
+model ProductModel {
+  id String @id @default(uuid())
+  partNumber String @unique
+  name String
+  family String
+  unitType String @default("DPE")
+  chassisBrand String @default("")
+  controllerModel String @default("")
+  description String @default("")
+  active Boolean @default(true)
+  createdById String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  boms BomVersion[]
+  orderLines ProductionOrderLine[]
+  productionUnits ProductionUnit[]
+}
+
+// CAT-05: append-only snapshots include names and part numbers as they were at publication.
+model BomVersion {
+  id String @id @default(uuid())
+  productModelId String
+  productModel ProductModel @relation(fields: [productModelId], references: [id], onDelete: Restrict)
+  version Int
+  derivedFromId String?
+  derivedFrom BomVersion? @relation("BomDerivation", fields: [derivedFromId], references: [id], onDelete: Restrict)
+  derivatives BomVersion[] @relation("BomDerivation")
+  customerId String?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  orderReference String @default("")
+  reason String
+  rows Json
+  contentHash String
+  createdById String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([productModelId, version])
+  orderLines ProductionOrderLine[]
+  productionUnits ProductionUnit[]
+}
+
+model CatalogImport {
+  id String @id @default(uuid())
+  contentHash String @unique
+  summary Json
+  createdById String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model TestBatch {
+  id String @id @default(uuid())
+  code String @unique
+  partModelId String
+  partModel PartModel @relation(fields: [partModelId], references: [id], onDelete: Restrict)
+  testedAt DateTime @db.Timestamptz(3)
+  notes String @default("")
+  createdById String
+  createdBy User @relation("TestBatchCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  parts TestedPart[]
+  files TestLogFile[]
+}
+
+model TestedPart {
+  id String @id @default(uuid())
+  serial String @unique
+  partModelId String
+  partModel PartModel @relation(fields: [partModelId], references: [id], onDelete: Restrict)
+  batchId String
+  batch TestBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  testedAt DateTime @db.Timestamptz(3)
+  result String
+  status String
+  notes String @default("")
+  revision Int @default(0)
+  everInstalled Boolean @default(false)
+  installedUnitId String?
+  installedUnitLabel String?
+  createdById String
+  createdBy User @relation("TestedPartCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  events TestedPartEvent[]
+  files TestLogFile[]
+  @@index([partModelId, status, testedAt])
+  @@index([createdById, testedAt])
+}
+
+model TestedPartEvent {
+  id String @id @default(uuid())
+  partId String
+  part TestedPart @relation(fields: [partId], references: [id], onDelete: Restrict)
+  action String
+  before Json?
+  after Json
+  reason String
+  createdById String
+  createdBy User @relation("TestedPartEventCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([partId, createdAt])
+}
+
+model TestLogFile {
+  id String @id
+  batchId String?
+  batch TestBatch? @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  partId String?
+  part TestedPart? @relation(fields: [partId], references: [id], onDelete: Restrict)
+  name String
+  size Int
+  mimeType String
+  sha256 String
+  createdById String
+  createdBy User @relation("TestLogCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model ProductionPurpose {
+  id String @id @default(uuid())
+  code String @unique
+  name String @unique
+  requiresCustomer Boolean @default(true)
+  active Boolean @default(true)
+  createdById String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  orders ProductionOrder[]
+  units ProductionUnit[]
+}
+
+model ProductionOrder {
+  id String @id @default(uuid())
+  number String @unique
+  customerId String?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  purposeId String
+  purpose ProductionPurpose @relation(fields: [purposeId], references: [id], onDelete: Restrict)
+  priority String @default("NORMAL")
+  dueAt DateTime? @db.Timestamptz(3)
+  notes String @default("")
+  revision Int @default(0)
+  createdById String
+  createdBy User @relation("OrderCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  lines ProductionOrderLine[]
+  units ProductionUnit[]
+  events ProductionEvent[]
+  files ProductionOrderFile[]
+}
+
+model ProductionOrderLine {
+  id String @id @default(uuid())
+  orderId String
+  order ProductionOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  position Int
+  productModelId String
+  productModel ProductModel @relation(fields: [productModelId], references: [id], onDelete: Restrict)
+  bomVersionId String
+  bomVersion BomVersion @relation(fields: [bomVersionId], references: [id], onDelete: Restrict)
+  quantity Int
+  units ProductionUnit[]
+  @@unique([orderId, position])
+}
+
+model ProductionUnit {
+  id String @id @default(uuid())
+  identifier String @unique
+  identifierYear Int
+  identifierSequence Int
+  orderId String
+  order ProductionOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  orderLineId String
+  orderLine ProductionOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  ordinal Int
+  productModelId String
+  productModel ProductModel @relation(fields: [productModelId], references: [id], onDelete: Restrict)
+  bomVersionId String
+  bomVersion BomVersion @relation(fields: [bomVersionId], references: [id], onDelete: Restrict)
+  productSnapshot Json
+  unitType String
+  purposeId String
+  purpose ProductionPurpose @relation(fields: [purposeId], references: [id], onDelete: Restrict)
+  customerId String?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  parentId String?
+  parent ProductionUnit? @relation("UnitExpansion", fields: [parentId], references: [id], onDelete: Restrict)
+  expansions ProductionUnit[] @relation("UnitExpansion")
+  expansionNumber Int?
+  expansionCounter Int @default(0)
+  status String @default("WAITING")
+  pausedFromStatus String?
+  productionStartedAt DateTime? @db.Timestamptz(3)
+  customerAssignedAt DateTime? @db.Timestamptz(3)
+  deliveredAt DateTime? @db.Timestamptz(3)
+  returnedAt DateTime? @db.Timestamptz(3)
+  ipmiIp String @default("")
+  internalIp String @default("")
+  notes String @default("")
+  revision Int @default(0)
+  createdById String
+  createdBy User @relation("UnitCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  events ProductionEvent[]
+  @@unique([identifierYear, identifierSequence])
+  @@unique([parentId, expansionNumber])
+  @@unique([orderLineId, ordinal])
+  @@index([customerId, status])
+}
+
+model UnitIdentifierCounter {
+  year Int @id
+  lastValue Int @default(0)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model ProductionEvent {
+  id String @id @default(uuid())
+  orderId String
+  order ProductionOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  unitId String?
+  unit ProductionUnit? @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  action String
+  before Json?
+  after Json
+  reason String
+  createdById String
+  createdBy User @relation("ProductionEventCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([orderId, createdAt])
+  @@index([unitId, createdAt])
+}
+
+model ProductionOrderFile {
+  id String @id
+  orderId String
+  order ProductionOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  version Int
+  name String
+  size Int
+  mimeType String
+  sha256 String
+  createdById String
+  createdBy User @relation("OrderFileCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([orderId, version])
 }

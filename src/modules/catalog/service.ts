@@ -1,0 +1,124 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import type { Prisma } from "@/generated/prisma/client";
+import { getDb } from "@/lib/db";
+import { AppError } from "@/lib/http";
+import { transactionLock } from "@/lib/transaction-lock";
+import { audit, setAuditActor } from "@/modules/audit/service";
+import { requireActor } from "@/modules/auth/service";
+import { bomSchema, categorySchema, customerSchema, partSchema, productSchema, type BomSnapshotRow } from "./schemas";
+
+export const contentHash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+// Share the M1 administration lock so role revocation cannot race a catalog write.
+export async function catalogMutation<T>(operation: (tx: Prisma.TransactionClient, actorId: string) => Promise<T>) {
+  const actor = await requireActor("catalog.manage");
+  return getDb().$transaction(async tx => {
+    await transactionLock(tx, "atlas:admin-write");
+    const current = await tx.user.findUnique({ where: { id: actor.id }, include: { roles: { include: { role: true } } } });
+    if (!current?.active || !current.roles.some(r => r.role.permissions.includes("catalog.manage"))) throw new AppError("دسترسی مدیریت کاتالوگ ندارید.", 403);
+    await setAuditActor(tx, actor.id);
+    return operation(tx, actor.id);
+  }, { timeout: 60000 });
+}
+
+export async function catalogOverview() {
+  const actor = await requireActor();
+  const db = getDb();
+  const [categories, parts, products, customers, boms, alternatives] = await Promise.all([
+    db.partCategory.findMany({ orderBy: { name: "asc" } }),
+    db.partModel.findMany({ orderBy: { partNumber: "asc" } }),
+    db.productModel.findMany({ orderBy: { partNumber: "asc" } }),
+    db.customer.findMany({ orderBy: { name: "asc" } }),
+    db.bomVersion.findMany({ orderBy: { version: "desc" } }),
+    db.partAlternative.findMany(),
+  ]);
+  return { categories, parts, products, customers, boms, alternatives, canManage: actor.permissions.includes("catalog.manage") };
+}
+
+export async function saveCategory(input: unknown, id?: string) {
+  const data = categorySchema.parse(input);
+  if (id) z.string().uuid().parse(id);
+  return catalogMutation(async (tx, actorId) => {
+    if (id && !await tx.partCategory.findUnique({ where: { id } })) throw new AppError("دسته پیدا نشد.", 404);
+    return id ? tx.partCategory.update({ where: { id }, data }) : tx.partCategory.create({ data: { ...data, createdById: actorId } });
+  });
+}
+
+export async function savePart(input: unknown, id?: string) {
+  const { alternativeIds, ...data } = partSchema.parse(input);
+  if (id) z.string().uuid().parse(id);
+  return catalogMutation(async (tx, actorId) => {
+    const category = await tx.partCategory.findUnique({ where: { id: data.categoryId } });
+    if (!category?.active) throw new AppError("دسته فعال را انتخاب کنید.");
+    const before = id ? await tx.partModel.findUnique({ where: { id } }) : null;
+    if (id && !before) throw new AppError("قطعه پیدا نشد.", 404);
+    if (id && before?.categoryId !== data.categoryId && await tx.partAlternative.count({ where: { OR: [{ fromId: id }, { toId: id }] } })) throw new AppError("برای تغییر دسته، ابتدا ارتباط جایگزین‌های قطعه را حذف کنید.");
+    const ids = [...new Set(alternativeIds)];
+    if (id && ids.includes(id)) throw new AppError("قطعه نمی‌تواند جایگزین خودش باشد.");
+    if (await tx.partModel.count({ where: { id: { in: ids }, categoryId: data.categoryId, active: true } }) !== ids.length) throw new AppError("جایگزین‌ها باید قطعات فعال از همان دسته باشند.");
+    const part = id ? await tx.partModel.update({ where: { id }, data }) : await tx.partModel.create({ data: { ...data, createdById: actorId } });
+    await tx.partAlternative.deleteMany({ where: { OR: [{ fromId: part.id }, { toId: part.id }] } });
+    for (const other of ids) {
+      const [fromId, toId] = [part.id, other].sort();
+      await tx.partAlternative.create({ data: { fromId, toId, createdById: actorId } });
+    }
+    return part;
+  });
+}
+
+export async function saveProduct(input: unknown, id?: string) {
+  const data = productSchema.parse(input);
+  if (id) z.string().uuid().parse(id);
+  return catalogMutation(async (tx, actorId) => {
+    const before = id ? await tx.productModel.findUnique({ where: { id } }) : null;
+    if (id && !before) throw new AppError("محصول پیدا نشد.", 404);
+    if (before && (before.unitType !== data.unitType || before.family !== data.family) && await tx.bomVersion.count({ where: { productModelId: id } })) throw new AppError("خانواده و نوع مدل دارای LOM قابل تغییر نیست.");
+    return id ? tx.productModel.update({ where: { id }, data }) : tx.productModel.create({ data: { ...data, createdById: actorId } });
+  });
+}
+
+export async function saveCustomer(input: unknown, id?: string) {
+  const parsed = customerSchema.parse(input);
+  const data = { ...parsed, code: parsed.code || null };
+  if (id) z.string().uuid().parse(id);
+  return catalogMutation(async (tx, actorId) => {
+    if (id && !await tx.customer.findUnique({ where: { id } })) throw new AppError("مشتری پیدا نشد.", 404);
+    return id ? tx.customer.update({ where: { id }, data }) : tx.customer.create({ data: { ...data, createdById: actorId } });
+  });
+}
+
+export async function publishBom(tx: Prisma.TransactionClient, actorId: string | null, input: unknown) {
+  const data = bomSchema.parse(input);
+  const product = await tx.productModel.findUnique({ where: { id: data.productModelId } });
+  if (!product?.active) throw new AppError("مدل محصول فعال را انتخاب کنید.");
+  const latest = await tx.bomVersion.findFirst({ where: { productModelId: product.id }, orderBy: { version: "desc" } });
+  if ((latest?.version ?? 0) !== data.expectedLatestVersion) throw new AppError("نسخه LOM تغییر کرده است؛ اطلاعات را تازه کنید.", 409);
+  if (data.derivedFromId) {
+    const source = await tx.bomVersion.findUnique({ where: { id: data.derivedFromId } });
+    if (source?.productModelId !== product.id) throw new AppError("نسخه مبدأ متعلق به این محصول نیست.");
+  }
+  if (data.customerId && !await tx.customer.count({ where: { id: data.customerId, active: true } })) throw new AppError("مشتری فعال را انتخاب کنید.");
+  const rows: BomSnapshotRow[] = [];
+  for (const row of data.rows) {
+    const category = await tx.partCategory.findUnique({ where: { id: row.categoryId } });
+    if (!category?.active) throw new AppError("دسته غیرفعال یا نامعتبر در LOM وجود دارد.");
+    const part = row.partModelId ? await tx.partModel.findUnique({ where: { id: row.partModelId } }) : null;
+    if (row.partModelId && (!part?.active || part.categoryId !== category.id)) throw new AppError("قطعه پیش‌فرض باید فعال و متعلق به دسته ردیف باشد.");
+    const ids = [...new Set(row.alternativeIds)];
+    if (row.partModelId && ids.includes(row.partModelId)) throw new AppError("قطعه پیش‌فرض را از جایگزین‌های ردیف حذف کنید.");
+    const alternatives = await tx.partModel.findMany({ where: { id: { in: ids }, categoryId: category.id, active: true }, select: { id: true, partNumber: true, name: true }, orderBy: { partNumber: "asc" } });
+    if (alternatives.length !== ids.length) throw new AppError("جایگزین ردیف نامعتبر است.");
+    if (part) for (const other of ids) {
+      const [fromId, toId] = [part.id, other].sort();
+      if (!await tx.partAlternative.findUnique({ where: { fromId_toId: { fromId, toId } } })) throw new AppError("ابتدا جایگزین مجاز را در کاتالوگ قطعه تعریف کنید.");
+    }
+    rows.push({ ...row, alternativeIds: alternatives.map(a => a.id), categoryName: category.name, serialPolicy: category.serialPolicy, requiresTest: category.requiresTest, partNumber: part?.partNumber ?? "", partName: part?.name ?? "", alternatives });
+  }
+  const { expectedLatestVersion: _, rows: __, ...metadata } = data;
+  const hash = contentHash({ ...metadata, rows });
+  const created = await tx.bomVersion.create({ data: { ...metadata, version: (latest?.version ?? 0) + 1, rows: rows as unknown as Prisma.InputJsonValue, contentHash: hash, createdById: actorId } });
+  await audit(tx, actorId, "BOM_PUBLISHED", "BomVersion", created.id, undefined, { productModelId: product.id, version: created.version, derivedFromId: data.derivedFromId, reason: data.reason });
+  return created;
+}
+
+export async function saveBom(input: unknown) { return catalogMutation((tx, actorId) => publishBom(tx, actorId, input)); }

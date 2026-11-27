@@ -1,0 +1,58 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { actionSchema, createOrderSchema, identifierConfigSchema, identifierDefaults, jalaliYear, orderSchema, orderStatus, transition, unitEditSchema, unitIdentifier } from "../src/modules/production/policy";
+describe("UNIT-02: shared annual unit identifiers", () => {
+  it("uses family, stripped product code, Jalali year and zero-padded sequence", () => {
+    expect(unitIdentifier({ family: "SAB-HB", partNumber: "PBH-A150" }, 1405, 123)).toBe("HB-A150-05-00123");
+    expect(unitIdentifier({ family: "Enclosure", partNumber: "PE-4U3536A" }, 1405, 124)).toBe("EN-4U3536A-05-00124");
+    expect(unitIdentifier({ family: "SAB-AF", partNumber: "PBA-A080" }, 1406, 1)).toBe("AF-A080-06-00001");
+  });
+  it("uses the Tehran new year boundary", () => {
+    const date = new Date("2026-03-20T21:00:00Z");
+    const displayed = Number(new Intl.DateTimeFormat("en-US-u-ca-persian", { timeZone: "Asia/Tehran", year: "numeric" }).formatToParts(date).find(p => p.type === "year")!.value);
+    expect(jalaliYear(date)).toBe(displayed);
+    expect(jalaliYear(new Date("2026-11-26T00:00:00Z"))).toBe(1405);
+  });
+  it("rejects invalid family/model, exhausted counters and duplicate family codes", () => {
+    expect(() => unitIdentifier({ family: "Unknown", partNumber: "PN-A1" }, 1405, 1)).toThrow();
+    expect(() => unitIdentifier({ family: "SAB-HB", partNumber: "نام فارسی" }, 1405, 1)).toThrow();
+    expect(() => unitIdentifier({ family: "SAB-HB", partNumber: "PBH-A150" }, 1405, 100000)).toThrow();
+    expect(identifierConfigSchema.safeParse({ ...identifierDefaults, familyCodes: { ...identifierDefaults.familyCodes, "SAB-AF": "HB" } }).success).toBe(false);
+    expect(identifierConfigSchema.safeParse({ ...identifierDefaults, template: "{family}-{model}-{sequence}" }).success).toBe(false);
+    expect(identifierConfigSchema.safeParse({ ...identifierDefaults, template: "{family}-{model}-{year}-{sequence}-{sequence}" }).success).toBe(false);
+    expect(unitIdentifier({ family: "SAB-HB", partNumber: "PBH-A150" }, 1405, 100000, { ...identifierDefaults, sequenceWidth: 6 })).toBe("HB-A150-05-100000");
+  });
+});
+describe("ORD-01/03: orders and confirmation", () => {
+  const draft = () => ({ number: "  order-001  ", customerId: randomUUID(), purposeId: randomUUID(), dueAt: "۱۴۰۵/۰۹/۰۵", lines: [{ productModelId: randomUUID(), bomVersionId: randomUUID(), quantity: 2 }] });
+  it("normalizes the number, validates Jalali due dates and keeps line references", () => {
+    const data = orderSchema.parse(draft()); expect(data.number).toBe("ORDER-001");
+    expect(data.dueAt).toEqual(new Date("2026-11-26T00:00:00Z")); expect(data.lines[0].parentLineIndex).toBeNull();
+    expect(orderSchema.safeParse({ ...draft(), dueAt: "۱۴۰۵/۱۳/۰۱" }).success).toBe(false);
+  });
+  it("bounds quantities and requires explicit identifier confirmation", () => {
+    expect(orderSchema.safeParse({ ...draft(), lines: [{ ...draft().lines[0], quantity: 0 }] }).success).toBe(false);
+    expect(orderSchema.safeParse({ ...draft(), lines: [{ ...draft().lines[0], quantity: 100 }, { ...draft().lines[0], quantity: 1 }] }).success).toBe(false);
+    expect(createOrderSchema.safeParse({ order: draft(), expectedIdentifiers: ["HB-A150-05-00001"], confirmIdentifiers: false }).success).toBe(false);
+    expect(orderSchema.safeParse({ ...draft(), lines: [{ ...draft().lines[0], parentUnitId: randomUUID(), parentLineIndex: 0 }] }).success).toBe(false);
+  });
+});
+describe("ORD-05/06 and UNIT states", () => {
+  it.each([
+    [["WAITING", "WAITING"], "WAITING"], [["WAITING", "IN_PRODUCTION"], "IN_PRODUCTION"], [["PAUSED", "WAITING"], "PAUSED"], [["PAUSED", "IN_PRODUCTION"], "IN_PRODUCTION"], [["CANCELLED", "CANCELLED"], "CANCELLED"], [["CANCELLED", "WAREHOUSE", "DELIVERED"], "COMPLETED"], [["DELIVERED", "RETURNED"], "IN_PRODUCTION"],
+  ])("derives order state for %j", (states, expected) => { expect(orderStatus(states)).toBe(expected); });
+  it("preserves paused state and restricts delivery and return", () => {
+    expect(transition("WAITING", "START", null)).toBe("IN_PRODUCTION");
+    expect(transition("PAUSED", "RESUME", "WAITING")).toBe("WAITING");
+    expect(transition("PAUSED", "RESUME", "IN_PRODUCTION")).toBe("IN_PRODUCTION");
+    expect(transition("WAREHOUSE", "DELIVER", null)).toBe("DELIVERED");
+    expect(transition("DELIVERED", "RETURN", null)).toBe("RETURNED");
+    for (const [state, action] of [["WAITING", "DELIVER"], ["WAITING", "RETURN"], ["CANCELLED", "RESUME"], ["DELIVERED", "CANCEL"], ["WAREHOUSE", "START"]]) expect(() => transition(state, action, null)).toThrow();
+  });
+  it("requires cancellation confirmation and validates network addresses", () => {
+    const action = { action: "CANCEL", expectedRevision: 0, reason: "لغو به درخواست مشتری" };
+    expect(actionSchema.safeParse(action).success).toBe(false); expect(actionSchema.safeParse({ ...action, confirmCancellation: true }).success).toBe(true);
+    const edit = { expectedRevision: 1, ipmiIp: "192.168.1.10", internalIp: "::1", notes: "", reason: "ثبت شبکه" };
+    expect(unitEditSchema.safeParse(edit).success).toBe(true); expect(unitEditSchema.safeParse({ ...edit, internalIp: "999.1.1.1" }).success).toBe(false);
+  });
+});

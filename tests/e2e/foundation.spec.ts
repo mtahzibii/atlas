@@ -1,20 +1,32 @@
 import { expect, test } from "@playwright/test";
-test("NFR-01/04/08: RTL, navigation, offline local assets and keyboard", async ({ page }, testInfo) => {
+import "dotenv/config";
+test("@db NFR-01/04/08: RTL, navigation, offline local assets and keyboard", async ({ page,baseURL }, testInfo) => {
   const errors: string[] = [];
   const external: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  page.on("request", request => { if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== "http://127.0.0.1:3100") external.push(request.url()); });
-  await page.goto("/");
+  page.on("request", request => { if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== baseURL) external.push(request.url()); });
+  await page.goto("/login");
+  await page.getByLabel("نام کاربری",{exact:true}).fill(process.env.SEED_ADMIN_USERNAME!);
+  await page.getByLabel("رمز عبور",{exact:true}).fill(process.env.SEED_ADMIN_PASSWORD!);
+  await page.getByRole("button",{name:"ورود به سامانه",exact:true}).click();
+  await expect(page).toHaveURL(`${baseURL}/`);
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  await expect(page.getByRole("heading", { name: "کارهای من", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "داشبورد", exact: true })).toBeVisible();
+  // Server-rendered headings can be visible before the shortcut listener is hydrated.
+  const searchButton = page.locator('button[aria-controls="workspace-search"]');
+  await expect(searchButton).toBeEnabled();
   await page.screenshot({ path: testInfo.outputPath("home.png"), fullPage: true });
   await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await searchButton.click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.getByLabel("نام بخش", { exact: true }).fill("دستگاه");
   await page.getByRole("dialog").getByRole("link", { name: "دستگاه‌ها", exact: true }).click();
   await expect(page).toHaveURL(/\/units$/);
   await expect(page.getByRole("heading", { name: "دستگاه‌ها", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: /شناسنامه نمونه/ }).click();
+  await page.goto("/units/demo");
   await expect(page).toHaveURL(/\/units\/demo$/);
   await expect(page.getByRole("heading", { name: "HB-A150-05-00123" })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("unit.png"), fullPage: true });
@@ -29,5 +41,5 @@ test("NFR-01/04/08: RTL, navigation, offline local assets and keyboard", async (
 test("NFR-09: liveness endpoint", async ({ request }) => {
   const response = await request.get("/api/health");
   expect(response.ok()).toBe(true);
-  expect(await response.json()).toMatchObject({ status: "ok", milestone: "M0" });
+  expect(await response.json()).toMatchObject({ status: "ok", milestone: "M4" });
 });

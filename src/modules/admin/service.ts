@@ -3,17 +3,19 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { getDb } from "@/lib/db";
 import { AppError } from "@/lib/http";
-import { audit } from "@/modules/audit/service";
+import { audit, setAuditActor } from "@/modules/audit/service";
 import { requireActor, userSelect, getSecurity } from "@/modules/auth/service";
 import { permissionKeys, securitySchema, type Actor, type Permission } from "@/modules/auth/policy";
 import { createUserSchema, userSchema, roleSchema, resetPasswordSchema } from "./schemas";
+import { transactionLock } from "@/lib/transaction-lock";
 
 // ADM-01: all administrative writes serialize and authorize again inside the tx.
 async function mutate<T>(actor:Actor, permission:Permission, operation:(tx:Prisma.TransactionClient)=>Promise<T>) {
   return getDb().$transaction(async tx=>{
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('atlas:admin-write'))`;
+    await transactionLock(tx,"atlas:admin-write");
     const user = await tx.user.findUnique({where:{id:actor.id},include:{roles:{include:{role:true}}}});
     if(!user?.active || !user.roles.some(r=>r.role.permissions.includes(permission))) throw new AppError("دسترسی شما تغییر کرده است؛ دوباره وارد شوید.",403);
+    await setAuditActor(tx,actor.id);
     const result = await operation(tx);
     if(!await tx.user.count({where:{active:true,roles:{some:{role:{code:"ADMIN"}}}}})) throw new AppError("حداقل یک ادمین فعال باید باقی بماند.");
     return result;
@@ -22,7 +24,7 @@ async function mutate<T>(actor:Actor, permission:Permission, operation:(tx:Prism
 export async function overview() {
   const actor = await requireActor();
   const can = (key:Permission)=>actor.permissions.includes(key);
-  if(!permissionKeys.some(can)) throw new AppError("دسترسی مدیریت ندارید.",403);
+  if(!permissionKeys.filter(p=>!["catalog.manage","tested-parts.manage","tested-parts.status","production.manage","production.control"].includes(p)).some(can)) throw new AppError("دسترسی مدیریت ندارید.",403);
   const db = getDb();
   return {permissions:actor.permissions,
     users:can("users.manage") ? await db.user.findMany({select:userSelect,orderBy:{createdAt:"desc"}}):[],
@@ -39,7 +41,7 @@ export async function saveUser(input:unknown,id?:string) {
   const actor = await requireActor("users.manage");
   if(id) z.string().uuid().parse(id);
   const parsed = id ? userSchema.parse(input) : createUserSchema.parse(input);
-  const passwordHash = "password" in parsed ? await hash(parsed.password,12):undefined;
+  const passwordHash = "password" in parsed && typeof parsed.password === "string" ? await hash(parsed.password,12):undefined;
   return mutate(actor,"users.manage",async tx=>{
     const roleIds = await validRoles(tx,parsed.roleIds);
     const before = id ? await tx.user.findUnique({where:{id},select:userSelect}):undefined;
@@ -63,7 +65,7 @@ export async function resetPassword(id:string,input:unknown) {
   const passwordHash = await hash(parsed.password,12);
   return mutate(actor,"users.manage",async tx=>{
     if(!await tx.user.findUnique({where:{id}})) throw new AppError("کاربر پیدا نشد.",404);
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`password:${id}`}))`;
+    await transactionLock(tx,`password:${id}`);
     await tx.user.update({where:{id},data:{passwordHash}});
     await tx.session.updateMany({where:{userId:id,revokedAt:null},data:{revokedAt:new Date()}});
     await audit(tx,actor.id,"PASSWORD_RESET","User",id,undefined,{sessionsRevoked:true});

@@ -1,0 +1,537 @@
+openapi: 3.1.0
+info:
+  title: HPDS Atlas Internal API
+  version: 0.4.0
+  description: NFR-15 internal cookie-authenticated API. No external API-key access in phase one.
+servers:
+  - url: /
+security:
+  - sessionCookie: []
+paths:
+  /api/health:
+    get:
+      security: []
+      responses:
+        '200': { description: Liveness only }
+  /api/auth/login:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string, format: password }
+      responses:
+        '200': { description: Session cookie issued }
+        '401': { description: Invalid credentials or temporary lock }
+        '403': { description: Cross-origin mutation rejected }
+  /api/auth/logout:
+    post:
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Session revoked and cookie cleared }
+  /api/auth/me:
+    get:
+      responses:
+        '200': { description: Current user and effective permissions }
+        '401': { description: Session missing or expired }
+  /api/auth/activity:
+    post:
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Actual user activity recorded, at most once a minute }
+  /api/auth/password:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, format: password }
+                newPassword: { $ref: '#/components/schemas/Password' }
+      responses:
+        '200': { description: Password changed and all sessions revoked }
+        '400': { description: Current password wrong or invalid new password }
+  /api/admin/overview:
+    get:
+      responses:
+        '200': { description: Only sections allowed by effective administration permissions }
+        '403': { description: No administrative permission }
+  /api/admin/users:
+    post:
+      description: Requires users.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/UserInput' }
+                - type: object
+                  required: [password]
+                  properties:
+                    password: { $ref: '#/components/schemas/Password' }
+      responses:
+        '201': { description: User created with audit event }
+        '409': { description: Duplicate username }
+  /api/admin/users/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      description: Requires users.manage. Last active ADMIN must remain.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserInput' }
+      responses:
+        '200': { description: User updated and previous sessions revoked }
+        '400': { description: Invalid input or last-admin protection }
+  /api/admin/users/{id}/password:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      description: Requires users.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { $ref: '#/components/schemas/Password' }
+      responses:
+        '200': { description: Password reset; sessions revoked; password excluded from audit }
+  /api/admin/roles:
+    post:
+      description: Requires roles.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoleInput' }
+      responses:
+        '201': { description: Role created }
+  /api/admin/roles/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      description: Requires roles.manage. Code immutable; ADMIN permissions cannot be removed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoleInput' }
+      responses:
+        '200': { description: Role updated and affected sessions revoked }
+  /api/admin/security:
+    patch:
+      description: Requires settings.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idleMinutes, maxFailures, lockMinutes]
+              properties:
+                idleMinutes: { type: integer, minimum: 5, maximum: 480 }
+                maxFailures: { type: integer, minimum: 3, maximum: 10 }
+                lockMinutes: { type: integer, minimum: 1, maximum: 120 }
+      responses:
+        '200': { description: Security policy saved and audited }
+  /api/admin/audit:
+    get:
+      description: Requires audit.read. No update or delete operation exists.
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string, maxLength: 150 }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, maximum: 10000, default: 1 }
+      responses:
+        '200': { description: Thirty immutable audit events per page with total count }
+  /api/catalog:
+    get:
+      summary: Read the authenticated catalog and immutable BOM snapshots
+      responses:
+        '200': { description: Categories, parts, products, customers, boms, alternatives and canManage }
+        '401': { description: Session required }
+  /api/catalog/categories:
+    post:
+      summary: Create categories; requires catalog.manage
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: Record created and audited }
+        '400': { description: Invalid fields or cross-category alternatives }
+        '403': { description: Catalog permission or same-origin validation failed }
+        '409': { description: Unique name or normalized part number already exists }
+  /api/catalog/categories/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      summary: Update categories; requires catalog.manage
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Record updated and audited; historical BOM snapshots preserved }
+        '400': { description: Invalid fields or protected family/category change }
+        '404': { description: Record not found }
+        '409': { description: Unique constraint conflict }
+  /api/catalog/parts:
+    post:
+      summary: Create parts; requires catalog.manage
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: Record created and audited }
+        '400': { description: Invalid fields or cross-category alternatives }
+        '403': { description: Catalog permission or same-origin validation failed }
+        '409': { description: Unique name or normalized part number already exists }
+  /api/catalog/parts/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      summary: Update parts; requires catalog.manage
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Record updated and audited; historical BOM snapshots preserved }
+        '400': { description: Invalid fields or protected family/category change }
+        '404': { description: Record not found }
+        '409': { description: Unique constraint conflict }
+  /api/catalog/products:
+    post:
+      summary: Create products; requires catalog.manage
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: Record created and audited }
+        '400': { description: Invalid fields or cross-category alternatives }
+        '403': { description: Catalog permission or same-origin validation failed }
+        '409': { description: Unique name or normalized part number already exists }
+  /api/catalog/products/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      summary: Update products; requires catalog.manage
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Record updated and audited; historical BOM snapshots preserved }
+        '400': { description: Invalid fields or protected family/category change }
+        '404': { description: Record not found }
+        '409': { description: Unique constraint conflict }
+  /api/catalog/customers:
+    post:
+      summary: Create customers; requires catalog.manage
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: Record created and audited }
+        '400': { description: Invalid fields or cross-category alternatives }
+        '403': { description: Catalog permission or same-origin validation failed }
+        '409': { description: Unique name or normalized part number already exists }
+  /api/catalog/customers/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      summary: Update customers; requires catalog.manage
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Record updated and audited; historical BOM snapshots preserved }
+        '400': { description: Invalid fields or protected family/category change }
+        '404': { description: Record not found }
+        '409': { description: Unique constraint conflict }
+  /api/catalog/boms:
+    post:
+      summary: Publish an immutable BOM version; requires catalog.manage
+      description: See docs/M2-API.md for row fields. Customer/order variants require derivedFromId and reason. expectedLatestVersion protects concurrent publication.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: New numbered version with immutable catalog snapshots }
+        '400': { description: Invalid quantities, category, alternatives, customer or source }
+        '409': { description: A newer version was published; reload before retrying }
+  /api/catalog/import/preview:
+    post:
+      summary: Preview bundled or uploaded XLSX files without database writes
+      description: Send source project, or source upload with productsFile and componentsFile as base64 XLSX, max 1 MiB each. Requires catalog.manage.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Editable plan, source-referenced issues and content hash }
+        '400': { description: Invalid Excel structure or formulas }
+        '413': { description: Request exceeds 3 MiB }
+  /api/catalog/import/validate:
+    post:
+      summary: Revalidate an edited import plan including existing-record conflicts
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Normalized plan, issues and hash; no records changed }
+  /api/catalog/import/commit:
+    post:
+      summary: Atomically validate and import a plan; requires catalog.manage
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: alreadyImported flag and durable import summary; unchanged BOMs preserved }
+        '400': { description: Validation errors; entire transaction rolled back }
+  /api/tested-parts:
+    get:
+      summary: Search tested parts; authenticated read access
+      description: Filters q, categoryId, partModelId, createdById, status, result, from and to (Jalali); page size 50.
+      responses:
+        '200': { description: items, total, page and pageSize }
+        '400': { description: Invalid date range or filters }
+        '401': { description: Session required }
+  /api/tested-parts/options:
+    get:
+      responses:
+        '200': { description: Categories, models, users, canManage and canStatus }
+  /api/tested-parts/batches:
+    post:
+      summary: Atomically register 1 to 500 serials; tested-parts.manage
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: Batch and created parts; PASS becomes FREE, FAIL becomes DEFECTIVE }
+        '400': { description: Invalid model, serial, result, date or duplicate within batch }
+        '403': { description: Registration permission required }
+        '409': { description: Serial already registered; no rows committed }
+  /api/tested-parts/serials/check:
+    post:
+      summary: Check serials without mutation; normalized global and in-batch duplicates
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Matches by input index, existing batch and installed unit label }
+  /api/tested-parts/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      responses:
+        '200': { description: Part, shared and individual log metadata, and immutable event history }
+        '404': { description: Part not found }
+    patch:
+      summary: Correct serial or change status with reason and expectedRevision
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Updated part and incremented revision }
+        '400': { description: Installed serial, invalid transition or missing reason }
+        '403': { description: Separate serial/status permission required }
+        '409': { description: Stale revision or duplicate serial }
+  /api/tested-parts/export:
+    get:
+      summary: Export all matching tested parts as RTL XLSX with Jalali dates; max 20000 rows
+      responses:
+        '200': { description: Authenticated XLSX attachment with current list filters }
+        '400': { description: Invalid filters or too many rows; narrow the date range }
+  /api/tested-parts/files/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      responses:
+        '200': { description: Private streamed file; attachment, nosniff and no-store }
+        '401': { description: Session required }
+        '404': { description: Metadata or file not found }
+  /api/tested-parts/batches/{id}/files:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: Append a log file to batches; requires tested-parts.manage
+      parameters:
+        - { name: X-File-Name, in: header, required: true, schema: { type: string }, description: URI-encoded original filename }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '201': { description: File metadata including SHA-256 and safe name }
+        '400': { description: Empty file or content signature mismatch }
+        '403': { description: Registration permission or same-origin validation failed }
+        '413': { description: Configurable server upload limit exceeded }
+  /api/tested-parts/parts/{id}/files:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: Append a log file to parts; requires tested-parts.manage
+      parameters:
+        - { name: X-File-Name, in: header, required: true, schema: { type: string }, description: URI-encoded original filename }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '201': { description: File metadata including SHA-256 and safe name }
+        '400': { description: Empty file or content signature mismatch }
+        '403': { description: Registration permission or same-origin validation failed }
+        '413': { description: Configurable server upload limit exceeded }
+  /api/production/options:
+    get:
+      responses:
+        '200': { description: Production catalog and effective permission flags }
+  /api/production/preview:
+    post:
+      description: production.manage; proposes identifiers without consuming them. See M4-API.md for draft schema.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Proposed identifiers and counter gap warnings }
+        '409': { description: Duplicate order or identifier conflict }
+  /api/production/orders:
+    get:
+      description: Filter by q, customerId, productModelId, purposeId, status and page; 50 records per page.
+      responses:
+        '200': { description: Paginated production orders with derived status }
+    post:
+      description: production.manage; order draft plus expectedIdentifiers, confirmIdentifiers true and acknowledgeGaps. Atomic order, units and counter.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: Created order and immutable unit identifiers }
+        '409': { description: Preview changed; obtain and confirm a fresh preview }
+  /api/production/orders/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      responses:
+        '200': { description: Order detail, units, files and history }
+    patch:
+      description: production.manage; expectedRevision, priority, dueAt, notes, reason.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Updated order metadata }
+        '409': { description: Stale revision }
+  /api/production/units:
+    get:
+      description: Same filters and pagination as orders; status refers to unit lifecycle.
+      responses:
+        '200': { description: Paginated units with customer, order and parent }
+  /api/production/units/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      responses:
+        '200': { description: Unit passport with product snapshot, BOM, expansions and history }
+    patch:
+      description: production.manage; expectedRevision, ipmiIp, internalIp, notes, reason.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Updated network metadata }
+        '409': { description: Stale revision }
+  /api/production/orders/{id}/actions:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      description: production.control; expectedRevision, reason, action PAUSE/RESUME/CANCEL; cancellation requires confirmCancellation true.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Eligible units updated with per-unit history }
+        '409': { description: Stale revision }
+  /api/production/units/{id}/actions:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      description: START requires production.manage; other actions require production.control. See M4-API.md for state and DPE/DAE rules.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Unit operation and history recorded }
+        '409': { description: Stale revision }
+  /api/production/orders/{id}/files:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      description: production.manage; raw binary body and URI-encoded X-File-Name header.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '201': { description: Immutable order form version, size and SHA-256 }
+  /api/production/files/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      responses:
+        '200': { description: Authenticated private file download }
+  /api/production/purposes:
+    post:
+      description: catalog.manage; code, name, requiresCustomer, active.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: Purpose created }
+  /api/production/purposes/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    patch:
+      description: catalog.manage; code immutable, remaining purpose metadata editable.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Purpose updated }
+  /api/production/identifier-settings:
+    get:
+      description: settings.manage.
+      responses:
+        '200': { description: Current counter, Jalali year, gap state and numbering config }
+    post:
+      description: settings.manage; config and reason. Changes future identifiers only.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Numbering configuration saved and audited }
+  /api/production/identifier-counter:
+    post:
+      description: settings.manage; expectedLastValue, nextValue, confirmGap true and reason. Forward jumps only.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Counter advanced and audited }
+        '409': { description: Counter changed concurrently }
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: atlas_session
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, format: uuid }
+  requestBodies:
+    JsonObject:
+      required: true
+      content:
+        application/json:
+          schema: { type: object }
+  schemas:
+    Password:
+      type: string
+      format: password
+      minLength: 12
+      maxLength: 72
+      description: At most 72 UTF-8 bytes for bcrypt; never returned or audited.
+    UserInput:
+      type: object
+      required: [username, displayName, active, roleIds]
+      properties:
+        username: { type: string, pattern: '^[a-z][a-z0-9._-]{2,39}$' }
+        displayName: { type: string, minLength: 2, maxLength: 100 }
+        active: { type: boolean }
+        roleIds:
+          type: array
+          minItems: 1
+          maxItems: 30
+          items: { type: string, format: uuid }
+    RoleInput:
+      type: object
+      required: [code, name, permissions]
+      properties:
+        code: { type: string, pattern: '^[A-Z][A-Z0-9_]{2,39}$' }
+        name: { type: string, minLength: 2, maxLength: 80 }
+        permissions:
+          type: array
+          maxItems: 4
+          items:
+            type: string
+            enum: [users.manage, roles.manage, audit.read, settings.manage]
