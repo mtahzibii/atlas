@@ -45,10 +45,26 @@ export async function createBatch(input: unknown) {
     if (model.category.serialPolicy === "NONE") throw new AppError("این دسته فاقد سریال است؛ ثبت گروهی قطعات سریال‌دار را برای دسته دیگری انجام دهید.");
     const duplicates = await tx.testedPart.findMany({ where: { serial: { in: data.parts.map(p => p.serial) } }, select: { serial: true, batch: { select: { code: true } }, installedUnitLabel: true } });
     if (duplicates.length) throw new AppError(`سریال تکراری است: ${duplicates.map(p => `${p.serial} (${p.installedUnitLabel || p.batch.code})`).join("، ")}`, 409);
+    const identities = await tx.partIdentity.findMany({ where: { serial: { in: data.parts.map(p => p.serial) } }, include: { installations: { include: { unit: { select: { id: true, identifier: true } } } } } });
+    for (const identity of identities) {
+      const input = data.parts.find(p => p.serial === identity.serial)!;
+      if (identity.partModelId !== model.id) throw new AppError("این سریال قبلاً با مدل قطعه دیگری نصب شده است.", 409);
+      if (identity.installations.some(i => !i.removedAt) && input.result === "FAIL") throw new AppError("برای ثبت نتیجه رد، ابتدا قطعه را از دستگاه خارج کنید.");
+    }
     const id = randomUUID();
     const batch = await tx.testBatch.create({ data: { id, code: `TST-${id.replaceAll("-", "").slice(0, 16).toUpperCase()}`, partModelId: model.id, testedAt: data.testedAt, notes: data.notes, createdById: actorId,
       parts: { create: data.parts.map(p => ({ ...p, partModelId: model.id, testedAt: data.testedAt, status: p.result === "PASS" ? "FREE" : "DEFECTIVE", createdById: actorId })) } }, include: { parts: { orderBy: { serial: "asc" } } } });
-    for (const part of batch.parts) await tx.testedPartEvent.create({ data: { partId: part.id, action: "REGISTERED", after: { serial: part.serial, result: part.result, status: part.status }, reason: "ثبت اولیه نتیجه تست", createdById: actorId } });
+    for (const part of batch.parts) {
+      const identity = identities.find(p => p.serial === part.serial), installed = identity?.installations.find(i => !i.removedAt);
+      if (identity) {
+        const status = part.result === "FAIL" ? "DEFECTIVE" : identity.status;
+        await tx.partIdentity.update({ where: { id: identity.id }, data: { testedPartId: part.id, status } });
+        const linked = await tx.testedPart.update({ where: { id: part.id }, data: { status, everInstalled: identity.installations.length > 0, installedUnitId: installed?.unitId ?? null, installedUnitLabel: installed?.unit.identifier ?? null } });
+        await tx.partIdentityEvent.create({ data: { identityId: identity.id, action: "TEST_REGISTERED", reason: "ثبت سابقه تست قطعه دارای تاریخچه نصب", after: { testedPartId: part.id, result: part.result, status }, createdById: actorId } });
+        Object.assign(part, linked);
+      }
+      await tx.testedPartEvent.create({ data: { partId: part.id, action: "REGISTERED", after: { serial: part.serial, result: part.result, status: part.status }, reason: "ثبت اولیه نتیجه تست", createdById: actorId } });
+    }
     await audit(tx, actorId, "TEST_BATCH_CREATED", "TestBatch", batch.id, undefined, { code: batch.code, count: batch.parts.length });
     return batch;
   });
@@ -72,6 +88,11 @@ export async function changePart(id: string, input: unknown) {
       if (duplicate) throw new AppError(`سریال قبلاً در ${duplicate.installedUnitLabel || duplicate.batch.code} ثبت شده است.`, 409);
     }
     const after = await tx.testedPart.update({ where: { id }, data: { ...(data.serial !== undefined ? { serial: data.serial } : {}), ...(data.status !== undefined ? { status: data.status } : {}), revision: { increment: 1 } } });
+    const identity = await tx.partIdentity.findUnique({ where: { testedPartId: id } });
+    if (identity && data.status !== undefined) {
+      await tx.partIdentity.update({ where: { id: identity.id }, data: { status: data.status } });
+      await tx.partIdentityEvent.create({ data: { identityId: identity.id, action: "DISPOSITION", before: { status: part.status }, after: { status: data.status }, reason: data.reason, createdById: actorId } });
+    }
     await tx.testedPartEvent.create({ data: { partId: id, action: "UPDATED", before: { serial: part.serial, status: part.status }, after: { serial: after.serial, status: after.status }, reason: data.reason, createdById: actorId } });
     await audit(tx, actorId, "TESTED_PART_CHANGED", "TestedPart", id, { serial: part.serial, status: part.status }, { serial: after.serial, status: after.status, reason: data.reason });
     return after;
@@ -98,7 +119,7 @@ export async function listTestedParts(input: unknown, exportAll = false) {
 }
 export async function testedDetail(id: string) {
   await requireActor(); z.string().uuid().parse(id);
-  const part = await getDb().testedPart.findUnique({ where: { id }, include: { ...includePart, batch: { include: { files: true } }, files: true, events: { include: { createdBy: { select: { displayName: true } } }, orderBy: { createdAt: "asc" } } } });
+  const part = await getDb().testedPart.findUnique({ where: { id }, include: { ...includePart, identity: { include: { installations: { include: { unit: { select: { id: true, identifier: true } } }, orderBy: { installedAt: "asc" } } } }, batch: { include: { files: true } }, files: true, events: { include: { createdBy: { select: { displayName: true } } }, orderBy: { createdAt: "asc" } } } });
   if (!part) throw new AppError("قطعه پیدا نشد.", 404);
   return part;
 }

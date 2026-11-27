@@ -17,12 +17,12 @@ try {
     await transactionLock(tx,"atlas:admin-write");
     const roles = [
       {code:"ADMIN",name:"ادمین سامانه",permissions:[...permissionKeys]},
-      {code:"MANAGER",name:"مدیر تولید",permissions:["catalog.manage","tested-parts.manage","tested-parts.status","production.manage","production.control"]},
-      {code:"PRODUCTION",name:"کارشناس تولید",permissions:["production.manage"]},
-      {code:"HARDWARE",name:"کارشناس سخت‌افزار",permissions:["tested-parts.manage","tested-parts.status"]},
+      {code:"MANAGER",name:"مدیر تولید",permissions:["catalog.manage","tested-parts.manage","tested-parts.status","production.manage","production.control","parts.manage","parts.approve","parts.replace","parts.disposition"]},
+      {code:"PRODUCTION",name:"کارشناس تولید",permissions:["production.manage","parts.manage","parts.replace"]},
+      {code:"HARDWARE",name:"کارشناس سخت‌افزار",permissions:["tested-parts.manage","tested-parts.status","parts.manage","parts.replace","parts.disposition"]},
       {code:"SOFTWARE",name:"کارشناس تست نرم‌افزار",permissions:[]},
-      {code:"SUPPORT",name:"پشتیبانی فنی",permissions:[]},
-      {code:"WAREHOUSE",name:"انباردار",permissions:["tested-parts.manage","tested-parts.status"]},
+      {code:"SUPPORT",name:"پشتیبانی فنی",permissions:["parts.replace"]},
+      {code:"WAREHOUSE",name:"انباردار",permissions:["tested-parts.manage","tested-parts.status","parts.disposition"]},
     ];
     for(const role of roles) {
       if(!await tx.role.findUnique({where:{code:role.code}})) {
@@ -31,7 +31,7 @@ try {
       }
     }
     for(const purpose of purposeDefaults) await tx.productionPurpose.upsert({where:{code:purpose.code},create:purpose,update:{}});
-    const defaults = {unitIdentifiers:identifierDefaults,app:{name:"HPDS Atlas",timezone:"Asia/Tehran",milestone:"M4"},security:securityDefaults};
+    const defaults = {unitIdentifiers:identifierDefaults,app:{name:"HPDS Atlas",timezone:"Asia/Tehran",milestone:"M5"},security:securityDefaults};
     for(const [key,value] of Object.entries(defaults)) {
       const before = await tx.systemSetting.findUnique({where:{key}});
       if(!before || key === "app" && JSON.stringify(before.value)!==JSON.stringify(value)) {
@@ -60,5 +60,5 @@ try {
     return applyCatalogImport(tx, null, reference.plan, true);
   }, { timeout: 120000 });
   console.log(`Reference catalog: ${reference.plan.products.length} models, ${reference.omitted.length} incomplete rows omitted. ${catalog.alreadyImported ? "Already loaded; existing data preserved." : "Available source rows loaded; existing lists preserved."}`);
-  console.log("M4 seed completed. Existing users and passwords were preserved. Run npm run demo:credentials locally to see initial credentials.");
+  console.log("M5 seed completed. Existing users and passwords were preserved. Run npm run demo:credentials locally to see initial credentials.");
 } finally { await db.$disconnect(); }

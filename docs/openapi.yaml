@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HPDS Atlas Internal API
-  version: 0.4.0
+  version: 0.5.0
   description: NFR-15 internal cookie-authenticated API. No external API-key access in phase one.
 servers:
   - url: /
@@ -495,6 +495,70 @@ paths:
       responses:
         '200': { description: Counter advanced and audited }
         '409': { description: Counter changed concurrently }
+  /api/assembly/units/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      responses:
+        '200': { description: Effective LOM plan, active and removed components, requests, permissions and missing required counts }
+  /api/assembly/units/{id}/check:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      description: Read-only live check; entries contain rowKey, partModelId, serial and optional ignoreComponentId. Saving always revalidates.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Serial checks with ERROR/WARNING/OK/NEUTRAL and active installation location }
+  /api/assembly/units/{id}/install:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      description: parts.manage; expectedRevision, entries (rowKey, slot, partModelId, serial), optional reason. Maximum 500; all-or-nothing.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: Installed count and missing-test warning count }
+        '409': { description: Stale unit revision, occupied slot or active serial conflict }
+  /api/assembly/units/{id}/plan:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      description: parts.manage; expectedRevision, rows, reason, approve. Direct approval additionally requires parts.approve. Source BOM is immutable.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: Pending or manager-approved deviation request }
+  /api/assembly/changes/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      description: parts.approve; expectedRevision, decision APPROVE/REJECT and note. Base plan must still be current.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Immutable plan decision recorded }
+        '409': { description: Stale plan, revision or already decided request }
+  /api/assembly/components/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      description: parts.manage for CORRECT; parts.replace for REPLACE/REMOVE. expectedRevision, action, partModelId, serial, reasonCode, reason, disposition. Atomic replacement retains installation chain.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Removal or replacement recorded; old component retained }
+        '400': { description: Invalid health/model/state or correction after warehouse }
+  /api/assembly/history:
+    get:
+      parameters:
+        - { in: query, name: serial, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Normalized serial identity, test logs, installation and replacement history }
+        '404': { description: No test or installation history for the serial }
+  /api/assembly/disposition/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      description: parts.disposition; physical identity id, status and reason. Active installations cannot change status. FAIL cannot become FREE.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Physical and tested-part status synchronized with history }
 components:
   securitySchemes:
     sessionCookie:
@@ -540,7 +604,7 @@ components:
         name: { type: string, minLength: 2, maxLength: 80 }
         permissions:
           type: array
-          maxItems: 4
+          maxItems: 13
           items:
             type: string
-            enum: [users.manage, roles.manage, audit.read, settings.manage]
+            enum: [users.manage, roles.manage, audit.read, settings.manage, catalog.manage, tested-parts.manage, tested-parts.status, production.manage, production.control, parts.manage, parts.approve, parts.replace, parts.disposition]

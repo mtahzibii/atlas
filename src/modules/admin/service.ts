@@ -24,7 +24,7 @@ async function mutate<T>(actor:Actor, permission:Permission, operation:(tx:Prism
 export async function overview() {
   const actor = await requireActor();
   const can = (key:Permission)=>actor.permissions.includes(key);
-  if(!permissionKeys.filter(p=>!["catalog.manage","tested-parts.manage","tested-parts.status","production.manage","production.control"].includes(p)).some(can)) throw new AppError("دسترسی مدیریت ندارید.",403);
+  if(!permissionKeys.filter(p=>!["catalog.manage","tested-parts.manage","tested-parts.status","production.manage","production.control","parts.manage","parts.approve","parts.replace","parts.disposition"].includes(p)).some(can)) throw new AppError("دسترسی مدیریت ندارید.",403);
   const db = getDb();
   return {permissions:actor.permissions,
     users:can("users.manage") ? await db.user.findMany({select:userSelect,orderBy:{createdAt:"desc"}}):[],

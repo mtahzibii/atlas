@@ -4,6 +4,8 @@
 
 ## وضعیت
 
+M5 «نصب و تعویض قطعات» برای ارزیابی آماده است: دریافت قطعات از LOM دستگاه، اسکن سریال، کنترل نصب تکراری، درخواست تغییر با تأیید مدیر و ردیابی تاریخچه سریال. راهنمای اجرا، محدودیت اسکن دوربین و وضعیت تست‌ها در [docs/M5-STATUS.md](docs/M5-STATUS.md) و قرارداد API در [docs/M5-API.md](docs/M5-API.md) است.
+
 M3 «قطعات تست‌شده» با مجوز کاربر پیاده‌سازی شده است: ثبت گروهی و اسکن، نتیجه تست، فایل‌های گروهی/تکی، سوابق وضعیت و سریال، فیلتر و Excel. مسیر: http://localhost:3000/tested-parts. راهنما و migration: `docs/M3-STATUS.md`. M2 هنوز اصلاحات اعلام‌نشده دارد و تأیید نهایی نشده است؛ ادامه M3 به‌معنی بسته‌شدن اصلاحات M2 نیست.
 
 M1 با گزارش موفق ۱۲ تست E2E توسط کاربر تأیید شد. M2 شامل کاتالوگ، نسخه‌بندی BOM، مشتریان و پیش‌نمایش/ورود Excel آماده بررسی است. راهنمای اجرای migration و ارزیابی: `docs/M2-STATUS.md`. مسیر جدید: http://localhost:3000/catalog. لوگوی اصلی HPDS در ورود و نوار کناری قرار دارد.
@@ -14,7 +16,7 @@ M0 با commit شماره 04aa939 ثبت شده است؛ M1 با موفقیت ۱
 
 ## نصب و اجرا در PowerShell
 
-اصلاحات فرم سفارش و ورود پیش از M5 در [docs/M4-REFINEMENTS.md](docs/M4-REFINEMENTS.md) مستند است. `npm run db:seed` مدل‌ها و ردیف‌های مشخص لیست قطعات دو اکسل مرجع را بدون حدس‌زدن داده ناقص وارد می‌کند. گزارش منابع و موارد نیازمند تکمیل مدیر در [docs/CATALOG-SOURCE-REVIEW.md](docs/CATALOG-SOURCE-REVIEW.md) است. M5 هنوز شروع نشده است.
+اصلاحات فرم سفارش و ورود پیش از M5 در [docs/M4-REFINEMENTS.md](docs/M4-REFINEMENTS.md) مستند است. `npm run db:seed` مدل‌ها و ردیف‌های مشخص لیست قطعات دو اکسل مرجع را بدون حدس‌زدن داده ناقص وارد می‌کند. گزارش منابع و موارد نیازمند تکمیل مدیر در [docs/CATALOG-SOURCE-REVIEW.md](docs/CATALOG-SOURCE-REVIEW.md) است. M5 در این نسخه پیاده‌سازی شده و پذیرش دیتابیس به اجرای تست محلی وابسته است.
 
 اصلاح مسیر «هدف تولید ← نوع محصول ← مدل ← جدول LOM»، فرم ساده ثبت قطعه و migration نوع WipeClone در [docs/M4-FORM-FLOW.md](docs/M4-FORM-FLOW.md) آمده است.
 
@@ -70,7 +72,7 @@ Prisma 7 با PostgreSQL adapter؛ M0 جدول SystemSetting را ساخت. M1 �
 
 برای migration جدید `npm run db:migrate` و برای اعمال migration موجود `npm run db:deploy`. دستور `npm run db:reset` مخرب است و بدون اجازه صریح اجرا نمی‌شود. seed قابل تکرار است و رمز/نقش حساب موجود را تغییر نمی‌دهد. برای bootstrap ادمین production، SEED_ADMIN_USERNAME و SEED_ADMIN_PASSWORD را پیش از db:seed تنظیم و SEED_DEMO_USERS=false بگذارید. در production به HTTPS نیاز است؛ cookie با Secure صادر می‌شود.
 
-منطق حوزه در `src/modules/<module>` قرار می‌گیرد؛ فولدرهای آینده فعلاً خالی‌اند. `src/modules/workflow/demo.ts` فقط داده نمونه بصری است. توکن‌های Tailwind 4 در `src/app/globals.css` با `@theme inline` متمرکزند. لاگ تست و فرم سفارش در `storage/` خارج از public با دانلود نیازمند ورود نگهداری می‌شوند؛ مستندات مراحل در فاز مربوط تکمیل می‌شود. نصب سریال دستگاه در M5 و گردش تأیید مراحل بعد از آن فعال خواهد شد.
+منطق حوزه در `src/modules/<module>` قرار می‌گیرد؛ فولدرهای آینده فعلاً خالی‌اند. `src/modules/workflow/demo.ts` فقط داده نمونه بصری است. توکن‌های Tailwind 4 در `src/app/globals.css` با `@theme inline` متمرکزند. لاگ تست و فرم سفارش در `storage/` خارج از public با دانلود نیازمند ورود نگهداری می‌شوند؛ مستندات مراحل در فاز مربوط تکمیل می‌شود. نصب سریال دستگاه در M5 فعال است؛ گردش تأیید مراحل در M6 تکمیل می‌شود.
 
 ## Git و بکاپ
 

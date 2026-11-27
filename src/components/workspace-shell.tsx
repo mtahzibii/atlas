@@ -12,6 +12,7 @@ const navigation = [
   { href: "/orders", label: "سفارش‌های تولید", icon: ClipboardList },
   { href: "/units", label: "دستگاه‌ها", icon: Server },
   { href: "/tested-parts", label: "قطعات تست‌شده", icon: CircuitBoard },
+  { href: "/serials", label: "ردیابی سریال", icon: Search },
   { href: "/reports", label: "گزارش‌ها", icon: ChartNoAxesCombined },
   { href: "/admin", label: "مدیریت", icon: Settings2 },
   { href: "/catalog", label: "کاتالوگ و LOM", icon: Boxes },
@@ -38,7 +39,7 @@ export function WorkspaceShell({ children, date, user }: { children: React.React
       <div className="mx-6 mb-5 border-t border-white/10"/>
       <p className="px-7 pb-3 text-xs text-slate-400">فضای کاری تولید</p>
       <nav className="space-y-2 px-4">{navigation.map(({ href, label, icon: Icon }) => <Link key={href} href={href} onClick={() => setMenu(false)} aria-current={pathname === href ? "page" : undefined} className={cn("flex min-h-12 items-center gap-3 rounded-xl px-4 text-sm transition-colors", pathname === href ? "bg-teal-400/15 text-teal-200 ring-1 ring-teal-400/20" : "text-slate-300 hover:bg-white/10 hover:text-white")}><Icon size={20}/>{label}</Link>)}</nav>
-      <div className="mx-5 mt-auto mb-6 rounded-xl border border-white/10 bg-white/5 p-4"><div className="flex items-center gap-2 text-sm"><Boxes size={18} className="text-teal-300"/>یک مسیر، ردیابی کامل</div><p className="mt-2 text-xs leading-6 text-slate-300">از اولین قطعه تا تحویل نهایی دستگاه</p><div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs text-slate-400"><span>نسخه ارزیابی</span><span dir="ltr">M4 / 0.4.0</span></div></div>
+      <div className="mx-5 mt-auto mb-6 rounded-xl border border-white/10 bg-white/5 p-4"><div className="flex items-center gap-2 text-sm"><Boxes size={18} className="text-teal-300"/>یک مسیر، ردیابی کامل</div><p className="mt-2 text-xs leading-6 text-slate-300">از اولین قطعه تا تحویل نهایی دستگاه</p><div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs text-slate-400"><span>نسخه ارزیابی</span><span dir="ltr">M5 / 0.5.0</span></div></div>
     </aside>
     <div className="lg:mr-64">
       <header className="flex min-h-22 items-center gap-4 border-b border-border bg-card px-5 md:px-9">
@@ -47,7 +48,7 @@ export function WorkspaceShell({ children, date, user }: { children: React.React
         <div className="mr-auto hidden text-sm text-muted-foreground md:block">{date}</div>
         <SessionControls name={user.displayName}/>
       </header>
-      <div role="note" className="border-b border-teal-200 bg-teal-50 px-5 py-2.5 text-xs leading-6 text-teal-900 md:px-9">نسخه ارزیابی M4 — سفارش‌ها و دستگاه‌ها فعال‌اند؛ ثبت سریال قطعات و تأیید مراحل در گام‌های بعد تکمیل می‌شوند.</div>
+      <div role="note" className="border-b border-teal-200 bg-teal-50 px-5 py-2.5 text-xs leading-6 text-teal-900 md:px-9">نسخه ارزیابی M5 — سفارش‌ها، دستگاه‌ها و ثبت و تعویض قطعات فعال‌اند؛ گردش تأیید مراحل در فاز بعد تکمیل می‌شود.</div>
       <main id="main" className="mx-auto max-w-400 p-5 md:p-9">{children}</main>
       <footer className="flex flex-wrap justify-between gap-2 px-9 pb-6 text-xs text-muted-foreground"><span>شرکت پردازش و ذخیره‌سازی سریع داده</span><span dir="ltr">HPDS · Production Workspace</span></footer>
     </div>

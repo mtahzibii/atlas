@@ -41,5 +41,5 @@ test("@db NFR-01/04/08: RTL, navigation, offline local assets and keyboard", asy
 test("NFR-09: liveness endpoint", async ({ request }) => {
   const response = await request.get("/api/health");
   expect(response.ok()).toBe(true);
-  expect(await response.json()).toMatchObject({ status: "ok", milestone: "M4" });
+  expect(await response.json()).toMatchObject({ status: "ok", milestone: "M5" });
 });

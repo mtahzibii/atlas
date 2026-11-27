@@ -35,6 +35,11 @@ model User {
   productionUnits ProductionUnit[] @relation("UnitCreator")
   productionEvents ProductionEvent[] @relation("ProductionEventCreator")
   orderFiles ProductionOrderFile[] @relation("OrderFileCreator")
+  installedComponents UnitComponent[] @relation("ComponentInstaller")
+  removedComponents UnitComponent[] @relation("ComponentRemover")
+  partsRequests UnitPartsChange[] @relation("PartsChangeRequester")
+  partsApprovals UnitPartsChange[] @relation("PartsChangeApprover")
+  identityEvents PartIdentityEvent[] @relation("IdentityEventCreator")
 }
 
 model Role {
@@ -121,6 +126,8 @@ model PartModel {
   alternativesTo PartAlternative[] @relation("AlternativeTo")
   testBatches TestBatch[]
   testedParts TestedPart[]
+  identities PartIdentity[]
+  unitComponents UnitComponent[]
 }
 
 model PartAlternative {
@@ -231,6 +238,8 @@ model TestedPart {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
   events TestedPartEvent[]
   files TestLogFile[]
+  identity PartIdentity?
+  installedUnit ProductionUnit? @relation("TestedInstallation", fields: [installedUnitId], references: [id], onDelete: Restrict)
   @@index([partModelId, status, testedAt])
   @@index([createdById, testedAt])
 }
@@ -352,10 +361,88 @@ model ProductionUnit {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
   events ProductionEvent[]
+  partsLockedAt DateTime? @db.Timestamptz(3)
+  components UnitComponent[]
+  partsChanges UnitPartsChange[]
+  testedInstallations TestedPart[] @relation("TestedInstallation")
   @@unique([identifierYear, identifierSequence])
   @@unique([parentId, expansionNumber])
   @@unique([orderLineId, ordinal])
   @@index([customerId, status])
+}
+
+model PartIdentity {
+  id String @id @default(uuid())
+  serial String @unique
+  partModelId String
+  partModel PartModel @relation(fields: [partModelId], references: [id], onDelete: Restrict)
+  testedPartId String? @unique
+  testedPart TestedPart? @relation(fields: [testedPartId], references: [id], onDelete: Restrict)
+  status String @default("FREE")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  installations UnitComponent[]
+  events PartIdentityEvent[]
+}
+
+model UnitComponent {
+  id String @id @default(uuid())
+  unitId String
+  unit ProductionUnit @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  rowKey String
+  slot Int
+  partModelId String
+  partModel PartModel @relation(fields: [partModelId], references: [id], onDelete: Restrict)
+  physicalPartId String?
+  physicalPart PartIdentity? @relation(fields: [physicalPartId], references: [id], onDelete: Restrict)
+  snapshot Json
+  testVerified Boolean @default(false)
+  installedAt DateTime @default(now()) @db.Timestamptz(3)
+  installedById String
+  installedBy User @relation("ComponentInstaller", fields: [installedById], references: [id], onDelete: Restrict)
+  removedAt DateTime? @db.Timestamptz(3)
+  removedById String?
+  removedBy User? @relation("ComponentRemover", fields: [removedById], references: [id], onDelete: Restrict)
+  removalReason String?
+  removalDisposition String?
+  replacesId String? @unique
+  replaces UnitComponent? @relation("ComponentReplacement", fields: [replacesId], references: [id], onDelete: Restrict)
+  replacedBy UnitComponent? @relation("ComponentReplacement")
+  @@index([unitId, removedAt])
+  @@index([physicalPartId, installedAt])
+}
+
+model UnitPartsChange {
+  id String @id @default(uuid())
+  unitId String
+  unit ProductionUnit @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  baseVersion Int
+  approvedVersion Int?
+  rows Json
+  reason String
+  status String @default("PENDING")
+  requestedById String
+  requestedBy User @relation("PartsChangeRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedById String?
+  decidedBy User? @relation("PartsChangeApprover", fields: [decidedById], references: [id], onDelete: Restrict)
+  decisionNote String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  decidedAt DateTime? @db.Timestamptz(3)
+  @@unique([unitId, approvedVersion])
+  @@index([unitId, status])
+}
+
+model PartIdentityEvent {
+  id String @id @default(uuid())
+  identityId String
+  identity PartIdentity @relation(fields: [identityId], references: [id], onDelete: Restrict)
+  action String
+  before Json?
+  after Json
+  reason String
+  createdById String
+  createdBy User @relation("IdentityEventCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([identityId, createdAt])
 }
 
 model UnitIdentifierCounter {

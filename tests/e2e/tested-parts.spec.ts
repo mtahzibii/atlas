@@ -1,5 +1,6 @@
 import { randomUUID, createHash } from "node:crypto";
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { assemblyFixture } from "./assembly-fixture";
 import ExcelJS from "exceljs";
 import pg from "pg";
 import { currentJalaliDate } from "../../src/modules/tested-parts/policy";
@@ -116,10 +117,11 @@ test("@db TST-05/06/08: atomic duplicate race, stale writes and installed serial
   const responses = await Promise.all([request.post("/api/tested-parts/batches", { data: input }), request.post("/api/tested-parts/batches", { data: input })]); expect(responses.map(r => r.status()).sort()).toEqual([201, 409]);
   const batch = await responses.find(r => r.status() === 201)!.json(), part = batch.parts[0];
   const stale = await Promise.all([request.patch(`/api/tested-parts/${part.id}`, { data: { expectedRevision: 0, status: "QUARANTINE", reason: "بررسی نخست" } }), request.patch(`/api/tested-parts/${part.id}`, { data: { expectedRevision: 0, status: "DEFECTIVE", reason: "بررسی دوم" } })]); expect(stale.map(r => r.status()).sort()).toEqual([200, 409]);
+  const installation = await assemblyFixture(request, fixture.part);
   const sql = new pg.Client({ connectionString: process.env.DATABASE_URL }); await sql.connect();
   try {
     // Simulate a future production installation, never a user-facing manual status transition.
-    await sql.query('UPDATE "TestedPart" SET status=\'INSTALLED\', "everInstalled"=true, "installedUnitId"=$2, "installedUnitLabel"=\'QA-UNIT\' WHERE id=$1', [part.id, randomUUID()]);
+    await sql.query('UPDATE "TestedPart" SET status=\'INSTALLED\', "everInstalled"=true, "installedUnitId"=$2, "installedUnitLabel"=\'QA-UNIT\' WHERE id=$1', [part.id, installation.units[0].id]);
     expect((await request.patch(`/api/tested-parts/${part.id}`, { data: { expectedRevision: 1, serial: `CHANGED-${suffix}`, reason: "تلاش پس از نصب" } })).status()).toBe(400);
     await expect(sql.query('UPDATE "TestedPart" SET serial=\'TAMPER\' WHERE id=$1', [part.id])).rejects.toThrow(/Installed serial/);
     await expect(sql.query('UPDATE "TestedPart" SET "everInstalled"=false WHERE id=$1', [part.id])).rejects.toThrow(/cannot be cleared/);
