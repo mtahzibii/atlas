@@ -16,6 +16,10 @@ M0 با commit شماره 04aa939 ثبت شده است؛ M1 با موفقیت ۱
 
 اصلاحات فرم سفارش و ورود پیش از M5 در [docs/M4-REFINEMENTS.md](docs/M4-REFINEMENTS.md) مستند است. `npm run db:seed` مدل‌ها و ردیف‌های مشخص لیست قطعات دو اکسل مرجع را بدون حدس‌زدن داده ناقص وارد می‌کند. گزارش منابع و موارد نیازمند تکمیل مدیر در [docs/CATALOG-SOURCE-REVIEW.md](docs/CATALOG-SOURCE-REVIEW.md) است. M5 هنوز شروع نشده است.
 
+اصلاح مسیر «هدف تولید ← نوع محصول ← مدل ← جدول LOM»، فرم ساده ثبت قطعه و migration نوع WipeClone در [docs/M4-FORM-FLOW.md](docs/M4-FORM-FLOW.md) آمده است.
+
+پیش‌نمایش کامل سفارش، جدول بازوبسته‌شونده LOM و انتخاب لاگ تجمیعی در [docs/M4-ORDER-REVIEW.md](docs/M4-ORDER-REVIEW.md) مستند شده‌اند.
+
 ```powershell
 cd E:\Atlas\Atlas_codebase
 npm install

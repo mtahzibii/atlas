@@ -20,7 +20,7 @@ async function create(request: APIRequestContext, draft: unknown) { const previe
 async function action(request: APIRequestContext, kind: "orders" | "units", id: string, name: string, extra = {}) { const row = await (await request.get(`/api/production/${kind}/${id}`)).json(); return post(request, `/api/production/${kind}/${id}/actions`, { expectedRevision: row.revision, action: name, reason: "عملیات تست M4", ...extra }, 200); }
 
 test("@db M4: read access and production manager/operator permissions", async ({ request }) => {
-  for (const route of ["options", "orders", "units"]) expect((await request.get(`/api/production/${route}`)).status()).toBe(401);
+  for (const route of ["options", "orders", "units", `boms/${randomUUID()}`]) expect((await request.get(`/api/production/${route}`)).status()).toBe(401);
   await login(request, "software", process.env.SEED_DEMO_PASSWORD!);
   const read = await (await request.get("/api/production/options")).json(); expect(read.canManage).toBe(false); expect(read.canControl).toBe(false);
   const valid = { number: "NO-WRITE", customerId: null, purposeId: randomUUID(), lines: [{ productModelId: randomUUID(), bomVersionId: randomUUID(), quantity: 1 }] };
@@ -36,6 +36,10 @@ test("@db ORD: customer name is created only on confirmation and reused", async 
   const draft = { number: `M4-NAME-${tag}-1`, customerName: name, purposeId: f.purpose.id, lines: [{ productModelId: f.dpe.id, bomVersionId: f.dpeBom.id, quantity: 1 }] };
   const customers = async () => (await (await request.get("/api/production/options")).json()).customers.filter((c: { name: string }) => c.name === name);
   const preview = await post(request, "/api/production/preview", draft, 200);
+  expect(preview.order.customer).toMatchObject({ name, id: null, isNew: true });
+  expect(preview.lines[0].product.partNumber).toBe(f.dpe.partNumber);
+  expect(preview.lines[0].bom.rows[0].partNumber).toBe(f.part.partNumber);
+  expect(Number.isNaN(Date.parse(preview.generatedAt))).toBe(false);
   expect(await customers()).toHaveLength(0);
   const input = { order: draft, expectedIdentifiers: preview.units.map((u: { identifier: string }) => u.identifier), confirmIdentifiers: true, acknowledgeGaps: preview.hasGap };
   expect((await request.post("/api/production/orders", { data: { ...input, expectedIdentifiers: ["STALE"] } })).status()).toBe(409);
@@ -49,17 +53,26 @@ test("@db ORD: customer name is created only on confirmation and reused", async 
 test("@db ORD/UNIT: manager wizard, same-order DAE, order forms, snapshots and pause/resume", async ({ page }, testInfo) => {
   test.setTimeout(180000); await login(page.request, "manager", process.env.SEED_DEMO_PASSWORD!); const tag = randomUUID().slice(0, 8).toUpperCase(), f = await fixture(page.request, tag), number = `M4-UI-${tag}`;
   await page.goto("/orders"); await page.getByRole("button", { name: "سفارش جدید", exact: true }).click();
+  await expect(page.getByLabel("نام مشتری", { exact: true })).toHaveCount(0);
+  await page.getByLabel("هدف تولید", { exact: true }).selectOption(f.purpose.id);
   await page.getByLabel("شماره سفارش", { exact: true }).fill(number); await page.getByLabel("نام مشتری", { exact: true }).fill(f.customerA.name);
+  await page.getByLabel("هدف تولید", { exact: true }).selectOption(f.preproduction.id); await expect(page.getByLabel("نام مشتری", { exact: true })).toHaveCount(0);
+  await page.getByLabel("هدف تولید", { exact: true }).selectOption(f.purpose.id); await expect(page.getByLabel("نام مشتری", { exact: true })).toHaveValue(""); await page.getByLabel("نام مشتری", { exact: true }).fill(f.customerA.name);
+  await page.getByLabel("نوع محصول", { exact: true }).nth(0).selectOption("SAB-HB");
   await page.getByLabel("مدل محصول", { exact: true }).nth(0).selectOption(f.dpe.id); await page.getByLabel("LOM", { exact: true }).nth(0).selectOption(f.dpeBom.id);
-  await page.getByRole("button", { name: "افزودن ردیف سفارش", exact: true }).click(); await page.getByLabel("مدل محصول", { exact: true }).nth(1).selectOption(f.dae.id); await page.getByLabel("LOM", { exact: true }).nth(1).selectOption(f.daeBom.id); await page.getByLabel("تعداد", { exact: true }).nth(1).fill("2"); await page.getByLabel("والد DAE ردیف 2", { exact: true }).selectOption("line:0:0");
+  await expect(page.getByRole("region", { name: "لیست قطعات مدل انتخاب‌شده" }).nth(0)).toContainText(f.part.partNumber);
+  await page.getByRole("button", { name: "افزودن سفارش", exact: true }).click(); await page.getByLabel("نوع محصول", { exact: true }).nth(1).selectOption("Enclosure"); await page.getByLabel("مدل محصول", { exact: true }).nth(1).selectOption(f.dae.id); await page.getByLabel("LOM", { exact: true }).nth(1).selectOption(f.daeBom.id); await page.getByLabel("تعداد", { exact: true }).nth(1).fill("2"); await page.getByLabel("والد DAE سفارش 2", { exact: true }).selectOption("line:0:0");
   await page.getByRole("button", { name: "انتخاب تاریخ تحویل مورد انتظار", exact: true }).click(); await expect(page.getByRole("dialog")).toBeVisible(); await page.getByRole("button", { name: "امروز", exact: true }).click(); await expect(page.getByRole("dialog")).not.toBeVisible();
   const file = Buffer.from("%PDF-1.7\nM4 order form\n"); await page.getByLabel("فرم سفارش تولید", { exact: true }).setInputFiles({ name: "order.pdf", mimeType: "application/pdf", buffer: file });
-  await page.getByRole("button", { name: "بررسی و پیشنهاد شناسه‌ها", exact: true }).click(); await expect(page.getByLabel("مشخصات سفارش و شناسه‌های پیشنهادی را تأیید می‌کنم", { exact: true })).toBeVisible();
-  const identifiers = (await page.locator("tbody tr td:first-child").allTextContents()).map(s => s.trim()); expect(identifiers).toHaveLength(3);
+  await page.getByRole("button", { name: "مرحله بعد", exact: true }).click(); await expect(page.getByLabel("مشخصات سفارش و شناسه‌های پیشنهادی را تأیید می‌کنم", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "پیش‌نمایش سفارش", exact: true })).toBeVisible();
+  await expect(page.getByText(f.customerA.name, { exact: true })).toBeVisible();
+  await expect(page.getByText("order.pdf", { exact: false })).toBeVisible();
+  const identifiers = (await page.getByRole("table", { name: "شناسه‌های پیشنهادی دستگاه‌ها", exact: true }).locator("tbody tr td:first-child").allTextContents()).map(s => s.trim()); expect(identifiers).toHaveLength(3);
   const sequence = identifiers.map(s => Number(s.split("-").at(-1))); expect(sequence).toEqual([sequence[0], sequence[0] + 1, sequence[0] + 2]);
   expect((await (await page.request.get(`/api/production/orders?q=${number}`)).json()).total).toBe(0);
   await page.getByLabel("مشخصات سفارش و شناسه‌های پیشنهادی را تأیید می‌کنم", { exact: true }).check(); const gap = page.getByLabel("هشدار فاصله در شماره‌ها را بررسی و تأیید کردم", { exact: true }); if (await gap.count()) await gap.check();
-  await page.getByRole("button", { name: "ثبت نهایی سفارش و دستگاه‌ها", exact: true }).click(); await expect(page.getByRole("status").filter({ hasText: `سفارش ${number} و دستگاه‌های آن ثبت شد` })).toBeVisible();
+  await page.getByRole("button", { name: "ثبت نهایی سفارش", exact: true }).click(); await expect(page.getByRole("status").filter({ hasText: `سفارش ${number} و دستگاه‌های آن ثبت شد` })).toBeVisible();
   const listing = await (await page.request.get(`/api/production/orders?q=${number}`)).json(), orderId = listing.items[0].id; const order = await (await page.request.get(`/api/production/orders/${orderId}`)).json(); expect(order.units.map((u: { identifier: string }) => u.identifier)).toEqual(identifiers); expect(order.files).toHaveLength(1);
   const download = await page.request.get(`/api/production/files/${order.files[0].id}`); expect(await download.body()).toEqual(file); expect(order.files[0].sha256).toBe(createHash("sha256").update(file).digest("hex"));
   const dpe = order.units.find((u: { unitType: string }) => u.unitType === "DPE");
@@ -100,6 +113,7 @@ test("@db UNIT-02: concurrent confirmations, immutable identity, counter gaps an
 test("@db UNIT-05/06/09: preproduction assignment, existing DPE expansion, return and parent constraints", async ({ request }) => {
   test.setTimeout(180000); await login(request, "manager", process.env.SEED_DEMO_PASSWORD!); const tag = randomUUID().slice(0, 8).toUpperCase(), f = await fixture(request, tag);
   const pre = await create(request, { number: `M4-PRE-${tag}`, customerId: null, purposeId: f.preproduction.id, lines: [{ productModelId: f.dpe.id, bomVersionId: f.dpeBom.id, quantity: 1 }, { productModelId: f.dae.id, bomVersionId: f.daeBom.id, quantity: 1 }] });
+  expect((await request.post("/api/production/preview", { data: { number: `M4-NO-CUSTOMER-${tag}`, customerName: "Unexpected customer", purposeId: f.preproduction.id, lines: [{ productModelId: f.dpe.id, bomVersionId: f.dpeBom.id, quantity: 1 }] } })).status()).toBe(400);
   const initial = await (await request.get(`/api/production/orders/${pre.id}`)).json(), parentA = initial.units.find((u: { unitType: string }) => u.unitType === "DPE"), child = initial.units.find((u: { unitType: string }) => u.unitType === "DAE");
   await action(request, "units", parentA.id, "ASSIGN", { customerId: f.customerA.id, purposeId: f.purpose.id }); await action(request, "units", child.id, "REPARENT", { parentId: parentA.id });
   const assigned = await (await request.get(`/api/production/units/${child.id}`)).json(); expect(assigned.customerId).toBe(f.customerA.id); expect(assigned.identifier).toBe(child.identifier); expect(assigned.expansionNumber).toBe(1); expect(assigned.customerAssignedAt).toBeTruthy(); expect(assigned.productionStartedAt).toBeNull();

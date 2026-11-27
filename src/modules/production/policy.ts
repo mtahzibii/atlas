@@ -15,15 +15,20 @@ export const purposeDefaults = [
   { code: "CUSTOMER_ORDER", name: "سفارش مشتری", requiresCustomer: true }, { code: "PREPRODUCTION", name: "پیش‌تولید", requiresCustomer: false },
   { code: "EXHIBITION", name: "نمایشگاه", requiresCustomer: false }, { code: "TEMPORARY_ORDER", name: "سفارش موقت", requiresCustomer: true }, { code: "CUSTOMER_TEST", name: "تست مشتری", requiresCustomer: true },
 ];
-export const familyCodes = { "SAB-HB": "HB", "SAB-DT": "DT", "SAB-AF": "AF", SANGold: "GD", "SAB-VR": "VR", Enclosure: "EN" };
+export function purposeNeedsCustomer(purpose: { code: string; requiresCustomer: boolean } | undefined) {
+  const builtin = purposeDefaults.find(p => p.code === purpose?.code);
+  return builtin?.requiresCustomer ?? purpose?.requiresCustomer ?? false;
+}
+export const familyCodes = { "SAB-HB": "HB", "SAB-DT": "DT", "SAB-AF": "AF", SANGold: "GD", "SAB-VR": "VR", Enclosure: "EN", WipeClone: "" };
 export const identifierDefaults = { template: "{family}-{model}-{year}-{sequence}", sequenceWidth: 5, familyCodes };
 const code = z.string().regex(/^[A-Z][A-Z0-9]{0,7}$/);
-export const identifierConfigSchema = z.object({ template: z.string().min(1).max(120).refine(v => ["family", "model", "year", "sequence"].every(k => v.split(`{${k}}`).length === 2) && /^[A-Z0-9-]*$/.test(v.replace(/\{(family|model|year|sequence)\}/g, "")), "الگو باید هر چهار بخش خانواده، مدل، سال و شمارنده را دقیقاً یک بار داشته باشد."), sequenceWidth: z.number().int().min(5).max(8), familyCodes: z.object({ "SAB-HB": code, "SAB-DT": code, "SAB-AF": code, SANGold: code, "SAB-VR": code, Enclosure: code }) }).refine(v => new Set(Object.values(v.familyCodes)).size === 6, "کد خانواده‌ها باید متفاوت باشد.");
+export const identifierConfigSchema = z.object({ template: z.string().min(1).max(120).refine(v => ["family", "model", "year", "sequence"].every(k => v.split(`{${k}}`).length === 2) && /^[A-Z0-9-]*$/.test(v.replace(/\{(family|model|year|sequence)\}/g, "")), "الگو باید هر چهار بخش خانواده، مدل، سال و شمارنده را دقیقاً یک بار داشته باشد."), sequenceWidth: z.number().int().min(5).max(8), familyCodes: z.object({ "SAB-HB": code, "SAB-DT": code, "SAB-AF": code, SANGold: code, "SAB-VR": code, Enclosure: code, WipeClone: z.union([z.literal(""), code]).default("") }) }).refine(v => new Set(Object.values(v.familyCodes).filter(Boolean)).size === Object.values(v.familyCodes).filter(Boolean).length, "کد خانواده‌ها باید متفاوت باشد.");
 export function jalaliYear(now = new Date()) { return Number(new Intl.DateTimeFormat("en-US-u-ca-persian", { year: "numeric", timeZone: "Asia/Tehran" }).formatToParts(now).find(p => p.type === "year")!.value); }
 export function unitIdentifier(product: { family: string; partNumber: string }, year: number, sequence: number, config = identifierDefaults) {
   const family = config.familyCodes[product.family as keyof typeof familyCodes];
   const model = product.partNumber.includes("-") ? product.partNumber.slice(product.partNumber.indexOf("-") + 1) : product.partNumber;
-  if (!family || !/^[A-Z0-9][A-Z0-9-]{0,39}$/.test(model)) throw new Error("کد مدل برای صدور شناسه معتبر نیست؛ پارت‌نامبر محصول را بررسی کنید.");
+  if (!family) throw new Error("کد شناسه این نوع محصول را در تنظیمات تولید ثبت کنید.");
+  if (!/^[A-Z0-9][A-Z0-9-]{0,39}$/.test(model)) throw new Error("کد مدل برای صدور شناسه معتبر نیست؛ پارت‌نامبر محصول را بررسی کنید.");
   if (!Number.isInteger(sequence) || sequence < 1 || sequence >= 10 ** config.sequenceWidth) throw new Error("ظرفیت شمارنده سال تکمیل شده است.");
   const values = { family, model, year: String(year).slice(-2), sequence: String(sequence).padStart(config.sequenceWidth, "0") };
   return config.template.replace(/\{(family|model|year|sequence)\}/g, (_, key: keyof typeof values) => values[key]);

@@ -377,8 +377,17 @@ paths:
       description: production.manage; proposes identifiers without consuming them. See M4-API.md for draft schema.
       requestBody: { $ref: '#/components/requestBodies/JsonObject' }
       responses:
-        '200': { description: Proposed identifiers and counter gap warnings }
+        '200': { description: Full order review with generatedAt, customer metadata, product lines and immutable LOM rows, proposed identifiers and gap warnings }
         '409': { description: Duplicate order or identifier conflict }
+  /api/production/boms/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      description: Authenticated read-only LOM snapshot used by the order form component table.
+      responses:
+        '200': { description: id, productModelId, version and component rows }
+        '401': { description: Session missing or expired }
+        '404': { description: Component list not found }
   /api/production/orders:
     get:
       description: Filter by q, customerId, productModelId, purposeId, status and page; 50 records per page.

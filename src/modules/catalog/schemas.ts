@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const families = ["SAB-AF", "SAB-DT", "SAB-HB", "SANGold", "SAB-VR", "Enclosure"] as const;
+export const families = ["SAB-DT", "SAB-AF", "SAB-HB", "SAB-VR", "SANGold", "WipeClone", "Enclosure"] as const;
 export const serialPolicies = ["REQUIRED", "OPTIONAL", "NONE"] as const;
 export const normalizePartNumber = (value: string) => value.trim().replace(/\s+/g, "").toUpperCase();
 const text = z.string().trim().min(1, "این فیلد الزامی است.").max(300);

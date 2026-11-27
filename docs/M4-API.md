@@ -7,6 +7,7 @@ Cookie session authentication is required for every route under `/api/production
 | GET `options` | authenticated | Purposes, customers, products, BOM summaries, DPE parents and permission flags |
 | GET `orders`, `units` | authenticated | `q`, `customerId`, `productModelId`, `purposeId`, `status`, `page`; `{items,total,page}`, 50/page |
 | GET `orders/{id}`, `units/{id}` | authenticated | Detail with relations, immutable BOM and chronological events |
+| GET `boms/{id}` | authenticated | Read-only `{id,productModelId,version,rows}` snapshot for the order form component table |
 | POST `preview` | production.manage | Order draft; returns proposed identifiers, unit/parent summaries and gap warnings without consuming numbers |
 | POST `orders` | production.manage | `{order,expectedIdentifiers,confirmIdentifiers:true,acknowledgeGaps}`; 201 `{id,number,units}` |
 | PATCH `orders/{id}` | production.manage | `{expectedRevision,priority,dueAt,notes,reason}` |
@@ -23,6 +24,10 @@ Cookie session authentication is required for every route under `/api/production
 Order draft:
 
 The simplified order form submits `customerName` (up to 300 characters), optionally with an existing `customerId`. New names are resolved/reused under the write lock and created only in the final order transaction. Preview never creates a customer. If both fields are present they must identify the same active customer; existing API callers using only `customerId` remain supported.
+
+The preview response also includes `generatedAt`, normalized `order` metadata (number, purpose, priority, dueAt, notes, customer name/code/description/isNew) and `lines` with product metadata, quantity and immutable LOM rows. The UI renders this complete review before final confirmation. `generatedAt` is the preparation time, not the final persisted order creation timestamp. Locally selected form file names/sizes are displayed by the client and files are uploaded after order creation, as before. Existing response fields `year`, `hasGap`, `warnings` and `units` remain available.
+
+For built-in purposes, CUSTOMER_ORDER, TEMPORARY_ORDER and CUSTOMER_TEST require a customer at order creation. PREPRODUCTION and EXHIBITION reject customer fields at creation; later unit assignment remains available. Custom purposes retain their configured requiresCustomer setting. Product family is a client-side filter; the server validates the actual selected product and immutable BOM, rather than trusting a family string from the client.
 
 ```json
 {

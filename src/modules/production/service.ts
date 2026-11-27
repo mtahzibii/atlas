@@ -7,7 +7,9 @@ import { transactionLock } from "@/lib/transaction-lock";
 import { setAuditActor } from "@/modules/audit/service";
 import { requireActor } from "@/modules/auth/service";
 import type { Permission } from "@/modules/auth/policy";
-import { actionSchema, createOrderSchema, identifierConfigSchema, identifierDefaults, jalaliYear, orderEditSchema, orderSchema, orderStatus, purposeSchema, transition, unitEditSchema, unitIdentifier, unitStatuses } from "./policy";
+import type { OrderPreview } from "./types";
+import type { BomSnapshotRow } from "@/modules/catalog/schemas";
+import { actionSchema, createOrderSchema, identifierConfigSchema, identifierDefaults, jalaliYear, orderEditSchema, orderSchema, orderStatus, purposeSchema, purposeNeedsCustomer, transition, unitEditSchema, unitIdentifier, unitStatuses } from "./policy";
 type Tx = Prisma.TransactionClient;
 const actorSelect = { id: true, displayName: true };
 export async function productionMutation<T>(permission: Permission, work: (tx: Tx, actorId: string) => Promise<T>) {
@@ -37,27 +39,37 @@ export async function productionOptions() {
     db.productModel.findMany({ orderBy: { partNumber: "asc" } }), db.bomVersion.findMany({ select: { id: true, productModelId: true, version: true, customerId: true, orderReference: true }, orderBy: { version: "desc" } }),
     db.productionUnit.findMany({ where: { unitType: "DPE", status: { not: "CANCELLED" } }, select: { id: true, identifier: true, customerId: true, status: true }, orderBy: { createdAt: "desc" } }),
   ]);
-  return { purposes, customers, products, boms, parents, canManage: actor.permissions.includes("production.manage"), canControl: actor.permissions.includes("production.control"), canConfigure: actor.permissions.includes("settings.manage"), canCatalog: actor.permissions.includes("catalog.manage") };
+  return { purposes: purposes.map(p => ({ ...p, requiresCustomer: purposeNeedsCustomer(p) })), customers, products, boms, parents, canManage: actor.permissions.includes("production.manage"), canControl: actor.permissions.includes("production.control"), canConfigure: actor.permissions.includes("settings.manage"), canCatalog: actor.permissions.includes("catalog.manage") };
+}
+export async function productionBom(id: string) {
+  await requireActor(); z.string().uuid().parse(id);
+  const bom = await getDb().bomVersion.findUnique({ where: { id }, select: { id: true, productModelId: true, version: true, rows: true } });
+  if (!bom) throw new AppError("لیست قطعات پیدا نشد.", 404);
+  return bom;
 }
 async function planOrder(tx: Tx, data: z.output<typeof orderSchema>) {
+  const purpose = await tx.productionPurpose.findUnique({ where: { id: data.purposeId } });
+  if (!purpose?.active) throw new AppError("هدف تولید فعال را انتخاب کنید.");
+  const needsCustomer = purposeNeedsCustomer(purpose);
+  if (!needsCustomer && (data.customerId || data.customerName)) throw new AppError("برای این هدف تولید، مشتری در زمان ایجاد سفارش ثبت نمی‌شود؛ تخصیص بعدی از شناسنامه دستگاه انجام می‌شود.");
   let customer = data.customerId ? await tx.customer.findUnique({ where: { id: data.customerId } }) : null;
   if (data.customerId && (!customer?.active || data.customerName && customer.name !== data.customerName)) throw new AppError("نام مشتری انتخاب‌شده معتبر نیست؛ نام را دوباره بررسی کنید.");
   if (!data.customerId && data.customerName) customer = await tx.customer.findFirst({ where: { name: { equals: data.customerName, mode: "insensitive" } } });
   if (customer && !customer.active) throw new AppError("این مشتری غیرفعال است؛ از پنل مدیریت آن را بررسی کنید.");
   data.customerId = customer?.id ?? null;
   if (await tx.productionOrder.findUnique({ where: { number: data.number } })) throw new AppError("شماره سفارش قبلاً ثبت شده است.", 409);
-  const purpose = await tx.productionPurpose.findUnique({ where: { id: data.purposeId } });
-  if (!purpose?.active) throw new AppError("هدف تولید فعال را انتخاب کنید.");
-  if (purpose.requiresCustomer && !data.customerId && !data.customerName) throw new AppError("نام مشتری را وارد کنید.");
+  if (needsCustomer && !data.customerId && !data.customerName) throw new AppError("نام مشتری را وارد کنید.");
   if (data.customerId && !await tx.customer.count({ where: { id: data.customerId, active: true } })) throw new AppError("مشتری فعال را انتخاب کنید.");
   const numbers = await numbering(tx); let sequence = numbers.last;
   const plans: { id: string; identifier: string; sequence: number; line: number; ordinal: number; productModelId: string; bomVersionId: string; unitType: string; snapshot: Prisma.InputJsonObject; parentId: string | null }[] = [];
+  const lineSnapshots: OrderPreview["lines"] = [];
   for (const [index, line] of data.lines.entries()) {
     const product = await tx.productModel.findUnique({ where: { id: line.productModelId } });
     const bom = await tx.bomVersion.findUnique({ where: { id: line.bomVersionId } });
     if (!product?.active || !bom || bom.productModelId !== product.id) throw new AppError(`مدل و نسخه LOM ردیف ${index + 1} معتبر نیست.`);
     if (bom.customerId && bom.customerId !== data.customerId || bom.orderReference && bom.orderReference.trim().toUpperCase() !== data.number) throw new AppError("LOM سفارشی متعلق به مشتری یا سفارش دیگری است.");
     if (product.unitType === "DPE" && (line.parentUnitId || line.parentLineIndex !== null)) throw new AppError("شاسی DPE نمی‌تواند والد داشته باشد.");
+    lineSnapshots.push({ position: index, quantity: line.quantity, product: { id: product.id, name: product.name, partNumber: product.partNumber, family: product.family, unitType: product.unitType, chassisBrand: product.chassisBrand, controllerModel: product.controllerModel, description: product.description }, bom: { id: bom.id, version: bom.version, rows: bom.rows as unknown as BomSnapshotRow[] } });
     for (let ordinal = 0; ordinal < line.quantity; ordinal++) {
       let identifier: string; try { identifier = unitIdentifier(product, numbers.year, ++sequence, numbers.config); } catch (e) { throw new AppError((e as Error).message); }
       plans.push({ id: randomUUID(), identifier, sequence, line: index, ordinal, productModelId: product.id, bomVersionId: bom.id, unitType: product.unitType, parentId: line.parentUnitId, snapshot: { name: product.name, partNumber: product.partNumber, family: product.family, unitType: product.unitType, chassisBrand: product.chassisBrand, controllerModel: product.controllerModel } });
@@ -76,13 +88,20 @@ async function planOrder(tx: Tx, data: z.output<typeof orderSchema>) {
     if (!p.parentId && (purpose.code !== "PREPRODUCTION" || data.customerId || data.customerName)) throw new AppError("DAE بدون والد فقط برای پیش‌تولید بدون مشتری مجاز است.");
   }
   if (new Set(plans.map(p => p.identifier)).size !== plans.length || await tx.productionUnit.count({ where: { identifier: { in: plans.map(p => p.identifier) } } })) throw new AppError("شناسه پیشنهادی تکراری است؛ تنظیم الگو را بررسی کنید.", 409);
-  return { plans, numbers, newCustomerName: !customer && data.customerName ? data.customerName : null };
+  return { plans, numbers, lineSnapshots, customer, purpose, newCustomerName: !customer && data.customerName ? data.customerName : null };
 }
 export async function previewOrder(input: unknown) {
   const data = orderSchema.parse(input);
   return productionMutation("production.manage", async tx => {
     const plan = await planOrder(tx, data);
-    return { year: plan.numbers.year, hasGap: plan.numbers.hasGap, warnings: plan.numbers.hasGap ? [`شماره بعدی ${plan.numbers.last + 1} است؛ آخرین شماره صادرشده ${plan.numbers.issued} بوده است.`] : [], units: plan.plans.map(p => ({ identifier: p.identifier, line: p.line, ordinal: p.ordinal, unitType: p.unitType, product: p.snapshot.partNumber, parentId: p.parentId, parentIdentifier: plan.plans.find(other => other.id === p.parentId)?.identifier ?? null })) };
+    const parents = await tx.productionUnit.findMany({ where: { id: { in: [...new Set(plan.plans.flatMap(p => p.parentId ? [p.parentId] : []))] } }, select: { id: true, identifier: true } });
+    return {
+      generatedAt: new Date().toISOString(),
+      order: { number: data.number, priority: data.priority, dueAt: data.dueAt ? data.dueAt.toISOString() : null, notes: data.notes, purpose: { code: plan.purpose.code, name: plan.purpose.name }, customer: plan.customer ? { id: plan.customer.id, name: plan.customer.name, code: plan.customer.code, description: plan.customer.description, isNew: false } : data.customerName ? { id: null, name: data.customerName, code: null, description: "", isNew: true } : null },
+      lines: plan.lineSnapshots, year: plan.numbers.year, hasGap: plan.numbers.hasGap,
+      warnings: plan.numbers.hasGap ? [`شماره بعدی ${plan.numbers.last + 1} است؛ آخرین شماره صادرشده ${plan.numbers.issued} بوده است.`] : [],
+      units: plan.plans.map(p => ({ identifier: p.identifier, line: p.line, ordinal: p.ordinal, unitType: p.unitType, product: String(p.snapshot.partNumber), parentId: p.parentId, parentIdentifier: plan.plans.find(other => other.id === p.parentId)?.identifier ?? parents.find(other => other.id === p.parentId)?.identifier ?? null })),
+    } satisfies OrderPreview;
   });
 }
 export async function recordEvent(tx: Tx, actorId: string, unit: { id: string; orderId: string } | null, orderId: string, action: string, reason: string, before: unknown, after: unknown) {
@@ -224,7 +243,7 @@ export async function orderAction(id: string, input: unknown) {
   });
 }
 export async function savePurpose(input: unknown, id?: string) {
-  const data = purposeSchema.parse(input); if (id) z.string().uuid().parse(id);
+  const data = purposeSchema.parse(input); data.requiresCustomer = purposeNeedsCustomer(data); if (id) z.string().uuid().parse(id);
   return productionMutation("catalog.manage", async (tx, actorId) => {
     if (id) { const before = await tx.productionPurpose.findUnique({ where: { id } }); if (!before) throw new AppError("هدف تولید پیدا نشد.", 404); if (before.code !== data.code) throw new AppError("کد هدف تولید قابل تغییر نیست."); return tx.productionPurpose.update({ where: { id }, data }); }
     return tx.productionPurpose.create({ data: { ...data, createdById: actorId } });

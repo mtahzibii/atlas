@@ -1,6 +1,12 @@
 import type { BomSnapshotRow } from "../catalog/schemas";
 export type Purpose = { id: string; code: string; name: string; active: boolean; requiresCustomer: boolean };
 export type Snapshot = { name: string; partNumber: string; family: string; unitType: string; chassisBrand: string; controllerModel: string };
+export type OrderPreview = {
+  year: number; generatedAt: string; hasGap: boolean; warnings: string[];
+  order: { number: string; priority: string; dueAt: string | null; notes: string; purpose: { code: string; name: string }; customer: { id: string | null; name: string; code: string | null; description: string; isNew: boolean } | null };
+  lines: { position: number; quantity: number; product: Snapshot & { id: string; description: string }; bom: { id: string; version: number; rows: BomSnapshotRow[] } }[];
+  units: { identifier: string; product: string; unitType: string; line: number; ordinal: number; parentId: string | null; parentIdentifier: string | null }[];
+};
 export type ProductionOptions = { purposes: Purpose[]; customers: { id: string; name: string; active: boolean }[]; products: ({ id: string; active: boolean } & Snapshot)[]; boms: { id: string; productModelId: string; version: number; customerId: string | null; orderReference: string }[]; parents: { id: string; identifier: string; customerId: string | null; status: string }[]; canManage: boolean; canControl: boolean; canConfigure: boolean; canCatalog: boolean };
 export const emptyOptions: ProductionOptions = { purposes: [], customers: [], products: [], boms: [], parents: [], canManage: false, canControl: false, canConfigure: false, canCatalog: false };
 export type Event = { id: string; action: string; reason: string; before: Record<string, unknown> | null; after: Record<string, unknown>; createdAt: string; createdBy: { displayName: string }; unit?: { identifier: string } | null };

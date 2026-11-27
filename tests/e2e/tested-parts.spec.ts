@@ -32,15 +32,15 @@ test("@db TST: anonymous rejection and separate registration/status permissions"
   expect((await request.patch(`/api/tested-parts/${part.id}`, { data: { expectedRevision: 1, status: "QUARANTINE", reason: "بررسی مدیر تولید" } })).status()).toBe(200);
   await login(page.request, "software", process.env.SEED_DEMO_PASSWORD!);
   await page.goto("/tested-parts");
-  await expect(page.getByRole("button", { name: "ثبت گروه جدید", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "ثبت قطعه تست‌شده", exact: true })).toBeDisabled();
   await expect(page.getByRole("note").filter({ hasText: "حساب شما دسترسی مشاهده دارد" })).toBeVisible();
   await login(page.request, "manager", process.env.SEED_DEMO_PASSWORD!);
   // A failed list request must not hide a successfully loaded registration permission.
   await page.route(url => url.pathname === "/api/tested-parts", route => route.fulfill({ status: 500, json: { error: "آزمون خطای فهرست" } }));
   await page.reload();
   await expect(page.getByRole("alert").filter({ hasText: "دریافت فهرست قطعات انجام نشد" })).toBeVisible();
-  await page.getByRole("button", { name: "ثبت گروه جدید", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "ثبت گروه جدید قطعات تست‌شده", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "ثبت قطعه تست‌شده", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "ثبت قطعه تست‌شده", exact: true })).toBeVisible();
 });
 test("@db TST-01..08: batch scanner UI, logs, filters, correction and Excel", async ({ page, playwright, baseURL }, testInfo) => {
   test.setTimeout(150000); const suffix = randomUUID().slice(0, 8).toUpperCase();
@@ -48,9 +48,9 @@ test("@db TST-01..08: batch scanner UI, logs, filters, correction and Excel", as
   try {
     await login(admin); const fixture = await model(admin, suffix);
     await login(page.request, "hardware", process.env.SEED_DEMO_PASSWORD!); await page.goto("/tested-parts");
-    await page.getByRole("button", { name: "ثبت گروه جدید", exact: true }).click();
-    await page.getByLabel("دسته قطعه", { exact: true }).selectOption(fixture.category.id);
-    await page.getByLabel("جستجوی مدل یا پارت‌نامبر").fill(`TST-CPU-${suffix}`);
+    await page.getByRole("button", { name: "ثبت قطعه تست‌شده", exact: true }).click();
+    await page.getByLabel("قطعه", { exact: true }).selectOption(fixture.category.id);
+    await expect(page.getByLabel("جستجوی مدل یا پارت‌نامبر")).toHaveCount(0);
     await page.getByLabel("مدل قطعه", { exact: true }).selectOption(fixture.part.id);
     await page.getByLabel("تعداد قطعات").fill("3");
     const serials = [`SCAN-${suffix}-001`, `SCAN-${suffix}-002`, `SCAN-${suffix}-003`];
@@ -62,7 +62,9 @@ test("@db TST-01..08: batch scanner UI, logs, filters, correction and Excel", as
     await expect(page.getByLabel("سریال ردیف 3", { exact: true })).toBeFocused(); await page.getByLabel("سریال ردیف 3", { exact: true }).fill(serials[2]);
     await page.getByLabel("نتیجه ردیف 3", { exact: true }).selectOption("FAIL");
     const groupLog = Buffer.from("group burn-in passed\n"), partLog = Buffer.from("individual smart test passed\n");
-    await page.getByLabel("لاگ‌های کل گروه", { exact: true }).setInputFiles({ name: "batch.log", mimeType: "text/plain", buffer: groupLog });
+    await expect(page.getByLabel("لاگ قطعه تست‌شده", { exact: true })).toHaveCount(0);
+    await page.getByLabel("آیا لاگ تجمیعی وجود دارد؟", { exact: true }).check();
+    await page.getByLabel("لاگ قطعه تست‌شده", { exact: true }).setInputFiles({ name: "batch.log", mimeType: "text/plain", buffer: groupLog });
     await page.getByLabel("لاگ ردیف 1", { exact: true }).setInputFiles({ name: "individual.log", mimeType: "text/plain", buffer: partLog });
     await page.getByRole("button", { name: "ثبت نهایی گروه", exact: true }).click();
     await expect(page.getByText(/گروه TST-.*با ۳ قطعه ثبت شد/)).toBeVisible();

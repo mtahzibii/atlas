@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { actionSchema, createOrderSchema, identifierConfigSchema, identifierDefaults, jalaliYear, orderSchema, orderStatus, transition, unitEditSchema, unitIdentifier } from "../src/modules/production/policy";
+import { actionSchema, createOrderSchema, identifierConfigSchema, identifierDefaults, jalaliYear, orderSchema, orderStatus, purposeNeedsCustomer, transition, unitEditSchema, unitIdentifier } from "../src/modules/production/policy";
 describe("UNIT-02: shared annual unit identifiers", () => {
+  it("keeps old numbering settings valid and requires an explicit WipeClone code", () => {
+    const { WipeClone: _, ...oldCodes } = identifierDefaults.familyCodes;
+    const config = identifierConfigSchema.parse({ ...identifierDefaults, familyCodes: oldCodes });
+    expect(config.familyCodes.WipeClone).toBe("");
+    expect(() => unitIdentifier({ family: "WipeClone", partNumber: "QA-MODEL" }, 1405, 1, config)).toThrow(/کد شناسه/);
+    expect(identifierConfigSchema.safeParse({ ...config, familyCodes: { ...config.familyCodes, WipeClone: "HB" } }).success).toBe(false);
+    expect(unitIdentifier({ family: "WipeClone", partNumber: "QA-MODEL" }, 1405, 1, { ...config, familyCodes: { ...config.familyCodes, WipeClone: "QA" } })).toBe("QA-MODEL-05-00001");
+  });
   it("uses family, stripped product code, Jalali year and zero-padded sequence", () => {
     expect(unitIdentifier({ family: "SAB-HB", partNumber: "PBH-A150" }, 1405, 123)).toBe("HB-A150-05-00123");
     expect(unitIdentifier({ family: "Enclosure", partNumber: "PE-4U3536A" }, 1405, 124)).toBe("EN-4U3536A-05-00124");
@@ -24,6 +32,11 @@ describe("UNIT-02: shared annual unit identifiers", () => {
   });
 });
 describe("ORD-01/03: orders and confirmation", () => {
+  it("shows customers for customer orders, temporary orders and customer tests only among default purposes", () => {
+    for (const code of ["CUSTOMER_ORDER", "TEMPORARY_ORDER", "CUSTOMER_TEST"]) expect(purposeNeedsCustomer({ code, requiresCustomer: false })).toBe(true);
+    for (const code of ["PREPRODUCTION", "EXHIBITION"]) expect(purposeNeedsCustomer({ code, requiresCustomer: true })).toBe(false);
+    expect(purposeNeedsCustomer(undefined)).toBe(false);
+  });
   const draft = () => ({ number: "  order-001  ", customerId: randomUUID(), purposeId: randomUUID(), dueAt: "۱۴۰۵/۰۹/۰۵", lines: [{ productModelId: randomUUID(), bomVersionId: randomUUID(), quantity: 2 }] });
   it("normalizes the number, validates Jalali due dates and keeps line references", () => {
     const data = orderSchema.parse(draft()); expect(data.number).toBe("ORDER-001");

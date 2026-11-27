@@ -1,6 +1,6 @@
 import { api, AppError, assertSameOrigin, jsonBody } from "@/lib/http";
 import { requireActor } from "@/modules/auth/service";
-import { advanceCounter, createOrder, editOrder, editUnit, getIdentifierSettings, listProduction, orderAction, orderDetail, previewOrder, productionOptions, saveIdentifierSettings, savePurpose, unitAction, unitDetail } from "@/modules/production/service";
+import { advanceCounter, createOrder, editOrder, editUnit, getIdentifierSettings, listProduction, orderAction, orderDetail, previewOrder, productionOptions, productionBom, saveIdentifierSettings, savePurpose, unitAction, unitDetail } from "@/modules/production/service";
 import { downloadOrderFile, uploadOrderFile } from "@/modules/production/files";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +12,7 @@ export async function GET(request: Request, context: Context) { return api(async
   if (route.length === 1 && ["orders", "units"].includes(route[0])) return Response.json(await listProduction(route[0] as "orders" | "units", Object.fromEntries([...new URL(request.url).searchParams].filter(([, v]) => v))));
   if (route.length === 2 && route[0] === "orders") return Response.json(await orderDetail(route[1]));
   if (route.length === 2 && route[0] === "units") return Response.json(await unitDetail(route[1]));
+  if (route.length === 2 && route[0] === "boms") return Response.json(await productionBom(route[1]));
   if (route.length === 2 && route[0] === "files") return downloadOrderFile(route[1]);
   throw new AppError("مسیر پیدا نشد.", 404);
 }); }
