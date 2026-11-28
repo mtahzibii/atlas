@@ -26,6 +26,15 @@ describe("CAT: catalog validation", () => {
 });
 
 describe("CAT-08: actual source workbooks", () => {
+  it("round-trips extended conditional formatting using ExcelJS's CommonJS UUID dependency", async () => {
+    const book = new ExcelJS.Workbook(), sheet = book.addWorksheet("UUID compatibility");
+    sheet.addRows([[1], [2], [3]]);
+    sheet.addConditionalFormatting({ ref: "A1:A3", rules: [{ type: "iconSet", iconSet: "3Stars", priority: 1, cfvo: [{ type: "percent", value: 0 }, { type: "percent", value: 33 }, { type: "percent", value: 67 }] }] });
+    const bytes = await book.xlsx.writeBuffer(), restored = new ExcelJS.Workbook();
+    await restored.xlsx.load(bytes);
+    expect(restored.worksheets[0].getCell("A3").value).toBe(3);
+    expect(restored.worksheets[0]).toMatchObject({ conditionalFormattings: [{ rules: [{ type: "iconSet", iconSet: "3Stars" }] }] });
+  });
   it("preserves 26 products, 14 LOM sheets and source defects without inventing missing data", async () => {
     const [products, components] = await Promise.all([readFile("resources/catalog/products.xlsx"), readFile("resources/catalog/components.xlsx")]);
     const plan = await parseProjectExcel(products, components);

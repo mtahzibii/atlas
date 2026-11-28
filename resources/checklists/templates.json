@@ -1,0 +1,2659 @@
+[
+  {
+    "id": "77000000-0000-4000-8000-000000000001",
+    "code": "HW_INSTALL",
+    "scopeKey": "DEFAULT",
+    "version": 1,
+    "title": "چک‌لیست نصب سخت‌افزاری سامانه",
+    "isSample": false,
+    "sections": [
+      {
+        "id": "section-1",
+        "title": "تجهیز مادربورد",
+        "items": [
+          {
+            "id": "s1-i1",
+            "text": "اطمینان از برن بودن قطعات دریافتی (داشتن تگ برن)",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i2",
+            "text": "نصب پردازنده و HeatSink بر روی مادربورد",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i3",
+            "text": "نصب Memory",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i4",
+            "text": "بررسی Firmware BIOS و آپدیت آن در صورت لزوم",
+            "kind": "VALUE",
+            "required": true,
+            "allowNa": true,
+            "help": "آخرین ورژن برای مادربورد X10DRL-I برابر با 3.4 می‌باشد",
+            "valueLabel": "نسخه بررسی‌شده",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": "BIOS",
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i5",
+            "text": "بررسی شناسایی CPU و RAM در مادربورد",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      },
+      {
+        "id": "section-2",
+        "title": "پیکربندی شاسی",
+        "items": [
+          {
+            "id": "s2-i1",
+            "text": "آماده‌سازی شاسی خام (بستن دسته‌ها و ..)",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i2",
+            "text": "نصب مادربورد بر روی شاسی",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i3",
+            "text": "اتصال تمامی کابل‌های پاور Backplane",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i4",
+            "text": "اتصال کابل فن",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i5",
+            "text": "اتصال کانکتور پاور مادربورد و پردازنده‌ها",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i6",
+            "text": "اتصال کابل اینتروژن و PSU",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i7",
+            "text": "اتصال کانکتور Front Panel",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i8",
+            "text": "نصب Drive Kit و دیسک‌های OS",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i9",
+            "text": "نصب کارت‌های شبکه، RC، Fiber، MiniSAS و ...",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "مطابق با نیازمندی مشتری",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i10",
+            "text": "اتصال کابل‌های Mini SAS به RC و کارت JBOD",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i11",
+            "text": "نصب فن‌های سامانه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i12",
+            "text": "بستن ریل کناری شاسی",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      },
+      {
+        "id": "section-3",
+        "title": "تنظیمات BIOS",
+        "items": [
+          {
+            "id": "s3-i1",
+            "text": "تنظیم IP برای IPMI",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i2",
+            "text": "تنظیم تاریخ و ساعت BIOS",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i3",
+            "text": "تنظیم Security Password",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i4",
+            "text": "تنظیم Power Button به 4s",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i5",
+            "text": "تنظیم AC Restore به Last state",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i6",
+            "text": "تنظیم کردن SATA controller به RAID",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i7",
+            "text": "تنظیم کردن sSATA controller به RAID",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      },
+      {
+        "id": "section-4",
+        "title": "تنظیمات IPMI",
+        "items": [
+          {
+            "id": "s4-i1",
+            "text": "بررسی Firmware IPMI و آپدیت آن در صورت لزوم",
+            "kind": "VALUE",
+            "required": true,
+            "allowNa": true,
+            "help": "آخرین ورژن مورد تایید3.91",
+            "valueLabel": "نسخه بررسی‌شده",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": "IPMI",
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i2",
+            "text": "تنظیم تاریخ و ساعت برای IPMI",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i3",
+            "text": "تنظیم LAN Interface به Dedicated",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      }
+    ],
+    "source": {
+      "file": "01-چک‌لیست نصب سخت‌افزاری.docx",
+      "sha256": "4f108b1bf75980e026acb78946bd5e935b99a4e7790380f81e06abaf53d8e968"
+    },
+    "reason": "ورود از فرم مرجع شرکت؛ مقادیر مرجع از متن فرم‌اند و ادعای آخرین نسخه روز نیستند."
+  },
+  {
+    "id": "77000000-0000-4000-8000-000000000002",
+    "code": "HW_CHECK",
+    "scopeKey": "DEFAULT",
+    "version": 1,
+    "title": "چک لیست صحت نصب سخت‌افزاری",
+    "isSample": false,
+    "sections": [
+      {
+        "id": "section-1",
+        "title": "بررسی فیزیکی سامانه",
+        "items": [
+          {
+            "id": "s1-i1",
+            "text": "بسته بودن دسته‌های سامانه و Front Panel",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "صحت‌سنجی عملکرد LED های Front panel شامل Power failure و Fan failure",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i2",
+            "text": "بررسی سلامت بزل",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "شامل روشن شدن LED",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i3",
+            "text": "بررسی وجود تگ برن بر روی قطعات",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i4",
+            "text": "اتصال تمامی کابل‌های پاور Backplane",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i5",
+            "text": "بسته بودن تمامی پیچ‌های مادربورد",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i6",
+            "text": "بسته بودن پیچ‌های کارت‌های IO Module",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i7",
+            "text": "اطمینان از بسته بودن Drive Kit",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "شامل پیچ‌های Drive Kit و 4 پیچ کدی دیسک‌های OS",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i8",
+            "text": "بررسی فن‌های سامانه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "تعداد فن (سوپرمیکرو ۷ فن / چنبرو ۴ فن) و جایگذاری صحیح فن‌های A و B",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i9",
+            "text": "بررسی کابلاژ RC، کارت MiniSAS و اتصال CacheVault و BBU",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i10",
+            "text": "بررسی کابلاژ Disk OS",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i11",
+            "text": "وجود SFP برای تمام کارت‌های FC متصل",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i12",
+            "text": "بررسی کابل اینتروژن و Power Status",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i13",
+            "text": "بررسی Power Redundancy",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "قطع یکی از دو کابل پاور به‌ترتیب — سامانه نباید خاموش شود",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i14",
+            "text": "بررسی eno1 و eno2",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "اطمینان از روشن شدن پورت‌های شبکه",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      },
+      {
+        "id": "section-2",
+        "title": "اطمینان از صحت نصب از طریق نرم‌افزاری",
+        "items": [
+          {
+            "id": "s2-i1",
+            "text": "روشن کردن سامانه و بررسی شناسایی IO Module",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "هنگام POST مادربورد باید مشخصات کارت‌ها نمایش داده شود",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i2",
+            "text": "اطمینان از تنظیم BIOS Security Password",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "هنگام ورود به BIOS باید پسورد درخواست شود",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i3",
+            "text": "بررسی نسخه BIOS، تاریخ و ساعت",
+            "kind": "VALUE",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "نسخه بررسی‌شده",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": "BIOS",
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i4",
+            "text": "بررسی شناسایی CPU و RAM در مادربورد",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i5",
+            "text": "بررسی فعال بودن RAID بر روی SATA و sSATA Controller",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i6",
+            "text": "بررسی Power Button 4S",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "نگه‌داشتن کلید Front Panel به مدت 4 ثانیه باید سامانه را خاموش کند",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i7",
+            "text": "بررسی AC Restore last state",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "پس از قطع و اتصال دوباره برق",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      },
+      {
+        "id": "section-3",
+        "title": "بررسی RC و بکپلین",
+        "items": [
+          {
+            "id": "s3-i1",
+            "text": "بررسی وضعیت کنترلر",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "مقدار Controller Status باید Optimal باشد",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i2",
+            "text": "بررسی وضعیت Battery",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "مقدار Battery Status باید Optimal باشد",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i3",
+            "text": "صحت‌سنجی عملکرد Backplane",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "نصب دیسک در تمام اسلات‌های عقب و جلو و مشاهده آن‌ها در BIOS RC",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      },
+      {
+        "id": "section-4",
+        "title": "بررسی IPMI",
+        "items": [
+          {
+            "id": "s4-i1",
+            "text": "بررسی Firmware BMC",
+            "kind": "VALUE",
+            "required": true,
+            "allowNa": true,
+            "help": "ورژن مورد تایید برابر با: 03.91",
+            "valueLabel": "نسخه بررسی‌شده",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": "IPMI",
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i2",
+            "text": "بررسی Network LAN Interface",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "مقدار LAN Interface باید برابر با Dedicate باشد",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i3",
+            "text": "بررسی دمای قطعات",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "در بخش Sensors Reading باید تمامی مقادیر سبز و normal باشد",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i4",
+            "text": "بررسی ولتاژ قطعات",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "در بخش Sensors Reading باید تمامی مقادیر سبز و normal باشد",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i5",
+            "text": "بررسی پاور سامانه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "در بخش Power Source باید ولتاژ، جریان و... مشاهده شود",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i6",
+            "text": "بررسی فن‌های سامانه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "فن‌ها باید شناسایی شده و RPM فعلی نمایش داده شود",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      }
+    ],
+    "source": {
+      "file": "02-چک لیست صحت نصب سخت افزاری.docx",
+      "sha256": "8196700a60ff567125afc0def65cc8c204dd4bb2ed1c6e8b895e80ae86ed920f"
+    },
+    "reason": "ورود از فرم مرجع شرکت؛ مقادیر مرجع از متن فرم‌اند و ادعای آخرین نسخه روز نیستند."
+  },
+  {
+    "id": "77000000-0000-4000-8000-000000000003",
+    "code": "SW_INSTALL",
+    "scopeKey": "DEFAULT",
+    "version": 1,
+    "title": "چک‌لیست نصب نرم‌افزاری",
+    "isSample": false,
+    "sections": [
+      {
+        "id": "section-1",
+        "title": "نصب سیستم عامل",
+        "items": [
+          {
+            "id": "s1-i1",
+            "text": "ایجاد Soft RAID برای سیستم عامل",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i2",
+            "text": "نصب سیستم عامل مطابق با مستند",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i3",
+            "text": "تخصیص IP به پورت eno1",
+            "kind": "VALUE",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "IP تخصیص‌یافته",
+            "valueType": "IP",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      },
+      {
+        "id": "section-2",
+        "title": "به‌روزرسانی فریمویر و کانفیگ قطعات",
+        "items": [
+          {
+            "id": "s2-i1",
+            "text": "بروزرسانی فریمویر Raid Controller",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i2",
+            "text": "بروزرسانی فریمویر PSoC",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "فقط برای RC 9560",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [
+                "9560"
+              ],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i3",
+            "text": "به‌روزرسانی فریمویر Backplane",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "فقط برای شاسی Chenbro",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [
+                "Chenbro"
+              ],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i4",
+            "text": "به‌روزرسانی فریمویر کارت FC",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i5",
+            "text": "اجرا کردن اسکریپت Tune کردن RaidController",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      },
+      {
+        "id": "section-3",
+        "title": "نصب واسط کاربری",
+        "items": [
+          {
+            "id": "s3-i1",
+            "text": "نصب واسط کاربری مطابق با مستند",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i2",
+            "text": "تغییر فایل HW Status مطابق با نوع شاسی",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i3",
+            "text": "به‌روزرسانی نسخ Replication و CLI مطابق با مستند Compatibility Version",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i4",
+            "text": "تنظیم تاریخ و ساعت از واسط کاربری",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      }
+    ],
+    "source": {
+      "file": "03-چک‌لیست نصب نرم‌افزاری.docx",
+      "sha256": "8c1b46bad288237eb291ceb30293dd236d61a33891afcfa0a299aabe8ed1cf52"
+    },
+    "reason": "ورود از فرم مرجع شرکت؛ مقادیر مرجع از متن فرم‌اند و ادعای آخرین نسخه روز نیستند."
+  },
+  {
+    "id": "77000000-0000-4000-8000-000000000004",
+    "code": "SW_CHECK",
+    "scopeKey": "DEFAULT",
+    "version": 1,
+    "title": "چک لیست صحت‌ نصب نرم‌افزاری",
+    "isSample": false,
+    "sections": [
+      {
+        "id": "section-1",
+        "title": "صحت‌سنجی فریمویر و کانفیگ قطعات",
+        "items": [
+          {
+            "id": "s1-i1",
+            "text": "اجرا کردن اسکریپت Post Install",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "اسکریپت باید موارد زیر را بررسی کند",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i2",
+            "text": "بررسی مدل CPU و رم‌های سامانه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i3",
+            "text": "بررسی فریمویر RC",
+            "kind": "VALUE",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "نسخه بررسی‌شده",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": "RC_FW",
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i4",
+            "text": "بررسی فریمویر PSoC",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "فقط برای RC 9560",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [
+                "9560"
+              ],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i5",
+            "text": "بررسی فریمویر FC",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i6",
+            "text": "بررسی فریمویر Backplane",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "فقط برای شاسی Chenbro",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [
+                "Chenbro"
+              ],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i7",
+            "text": "بررسی دیسک‌های موجود در سامانه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i8",
+            "text": "بررسی فن‌های سامانه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i9",
+            "text": "بررسی دمای قطعات شامل RC، Disk، FC، CPU و ..",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i10",
+            "text": "بررسی اتصالات RC به Backplane",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i11",
+            "text": "بررسی Tune بودن RC",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i12",
+            "text": "بررسی سلامت SFP",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      },
+      {
+        "id": "section-2",
+        "title": "صحت‌سنجی نصب واسط کاربری",
+        "items": [
+          {
+            "id": "s2-i1",
+            "text": "اطمینان از نصب بودن نسخه صحیح واسط کاربری",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "نسخه UI، Replication، CLI، Front، Rapidtier و.. طبق مستند Compatibility Version",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i2",
+            "text": "بررسی صفحه HW Status",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "جانمایی دیسک‌های OS، کارت‌های نصب‌شده، نوع شاسی و JBOD ها",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i3",
+            "text": "استخراج لاگ‌های سامانه از واسط کاربری",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i4",
+            "text": "دریافت شماره سریال قطعات و مقایسه آن با LOM تولید",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      }
+    ],
+    "source": {
+      "file": "04-چک لیست صحت نصب نرم افزاری.docx",
+      "sha256": "17855eaed2badd1d998c35a2ef62f0446ffcdc016e8fbc9bcc719a549553983b"
+    },
+    "reason": "ورود از فرم مرجع شرکت؛ مقادیر مرجع از متن فرم‌اند و ادعای آخرین نسخه روز نیستند."
+  },
+  {
+    "id": "77000000-0000-4000-8000-000000000005",
+    "code": "FINAL",
+    "scopeKey": "DEFAULT",
+    "version": 1,
+    "title": "کنترل کیفیت نهایی و بسته‌بندی",
+    "isSample": false,
+    "sections": [
+      {
+        "id": "section-1",
+        "title": "آماده‌سازی نهایی سامانه",
+        "items": [
+          {
+            "id": "s1-i1",
+            "text": "بررسی قطعات سامانه با LOM  درخواستی فروش",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i2",
+            "text": "تغییر IP-IPMI به 192.168.68.3 از طریق Web Interface",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i3",
+            "text": "نصب AirShroud",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i4",
+            "text": "بسته بودن پیچ‌های ریل",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i5",
+            "text": "سلامت ظاهری ریل‌های داخلی و داخلی",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i6",
+            "text": "بسته بودن درپوش SFP ها",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i7",
+            "text": "بررسی نظم و سلامت سیم‌کشی",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i8",
+            "text": "بسته بودن پیچ سینی",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i9",
+            "text": "وجود شیلد IO",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i10",
+            "text": "نصب پیچ درپوش شاسی",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i11",
+            "text": "وجود و صحت شماره سریال شاسی در انتهای سامانه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i12",
+            "text": "صحت‌سنجی تعداد و سلامت کدی‌ها",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s1-i13",
+            "text": "تمیز کردن دیسک و کدی‌های سامانه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      },
+      {
+        "id": "section-2",
+        "title": "نصب لیبل‌های سامانه",
+        "items": [
+          {
+            "id": "s2-i1",
+            "text": "نصب لیبل دیسک‌های OS",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i2",
+            "text": "نصب لیبل نوع و سایز دیسک بر روی کدی‌ها",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i3",
+            "text": "نصب لیبل شرایط کار استاندارد سامانه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i4",
+            "text": "نصب لیبل سریال نامبر شاسی",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s2-i5",
+            "text": "نصب لیبل‌های پلمپ شاسی",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      },
+      {
+        "id": "section-3",
+        "title": "جعبه Manual",
+        "items": [
+          {
+            "id": "s3-i1",
+            "text": "دو عدد کابل پاور",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i2",
+            "text": "دو عدد کابل back to back",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i3",
+            "text": "دستبند Antistatic",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i4",
+            "text": "دستکش Antistatic",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i5",
+            "text": "دو عدد کابل شبکه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i6",
+            "text": "پیچ های نصب ریل",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i7",
+            "text": "پیچ های ثابت کردن سامانه به رک",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i8",
+            "text": "دو عدد گوشواره",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i9",
+            "text": "6 عدد بست کمربندی",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i10",
+            "text": "کابل JBOD (در صورت نیاز)",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i11",
+            "text": "بروشور تبلیغاتی",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s3-i12",
+            "text": "ضمانت نامه دستگاه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      },
+      {
+        "id": "section-4",
+        "title": "بسته بندی نهایی محصول",
+        "items": [
+          {
+            "id": "s4-i1",
+            "text": "بررسی صحت و سلامت کارتن سامانه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i2",
+            "text": "بررسی صحت و سلامت فوم های شاسی",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i3",
+            "text": "ریل شاسی",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i4",
+            "text": "بزل",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i5",
+            "text": "جعبه Manual",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i6",
+            "text": "رطوبت گیر",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i7",
+            "text": "نصب برچسب مشخصات سامانه بر روی کارتن",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i8",
+            "text": "تسمه کشی کارتن",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i9",
+            "text": "پلمپ تسمه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i10",
+            "text": "سلفون پیچ کردن سامانه",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "s4-i11",
+            "text": "نصب برچسب هشدار جهت جلوگیری از بازشدن سامانه توسط مشتری",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      }
+    ],
+    "source": {
+      "file": "05-کنترل کیفیت نهایی و بسته‌بندی.docx",
+      "sha256": "ec74364a9bb9a4a08160b855b53d7d336ad9fb39e294cc3faed1e1c30d30a8bc"
+    },
+    "reason": "ورود از فرم مرجع شرکت؛ مقادیر مرجع از متن فرم‌اند و ادعای آخرین نسخه روز نیستند."
+  },
+  {
+    "id": "77000000-0000-4000-8000-000000000006",
+    "code": "ATP_SAMPLE",
+    "scopeKey": "DEFAULT",
+    "version": 1,
+    "title": "نمونه چک‌لیست ATP — نیازمند بازنگری ادمین",
+    "isSample": true,
+    "sections": [
+      {
+        "id": "atp",
+        "title": "نمونه عمومی بررسی ATP",
+        "items": [
+          {
+            "id": "identity",
+            "text": "تطبیق شناسه دستگاه و مشخصات سفارش با گزارش ATP",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "report",
+            "text": "بررسی نتیجه و پیوست فایل خروجی ATP",
+            "kind": "CHECK",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          },
+          {
+            "id": "executor",
+            "text": "ثبت نام اجراکننده واقعی ATP و بررسی موارد اصلاحی",
+            "kind": "VALUE",
+            "required": true,
+            "allowNa": true,
+            "help": "",
+            "valueLabel": "نام اجراکننده",
+            "valueType": "TEXT",
+            "condition": {
+              "families": [],
+              "productModelIds": [],
+              "chassisBrands": [],
+              "controllerModels": [],
+              "partModelIds": []
+            },
+            "referenceKey": null,
+            "referencePartModelId": null
+          }
+        ]
+      }
+    ],
+    "source": {
+      "file": "نمونه؛ فرم ATP در فایل‌های مرجع وجود ندارد",
+      "sha256": ""
+    },
+    "reason": "قالب نمونه است و اتصال خودکار به مرحله ATP ندارد؛ انتخاب آن باید صریحاً توسط ادمین انجام شود."
+  }
+]

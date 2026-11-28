@@ -1,5 +1,5 @@
 import { z } from "zod";
-export const permissionKeys = ["users.manage", "roles.manage", "audit.read", "settings.manage", "catalog.manage", "tested-parts.manage", "tested-parts.status", "production.manage", "production.control","parts.manage","parts.approve","parts.replace","parts.disposition"] as const;
+export const permissionKeys = ["users.manage", "roles.manage", "audit.read", "settings.manage", "catalog.manage", "tested-parts.manage", "tested-parts.status", "production.manage", "production.control","parts.manage","parts.approve","parts.replace","parts.disposition","workflow.execute","workflow.approve","workflow.control","workflow.configure","checklists.configure","documents.manage"] as const;
 export type Permission = typeof permissionKeys[number];
 export type Actor = { id: string; username: string; displayName: string; roleCodes: string[]; permissions: string[]; sessionId: string };
 export function hasPermission(actor: Pick<Actor, "permissions">, permission: Permission) { return actor.permissions.includes(permission); }

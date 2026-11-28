@@ -6,6 +6,7 @@ import { Boxes, LayoutDashboard, ClipboardList, Server, CircuitBoard, ChartNoAxe
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { SessionControls } from "@/modules/auth/session-controls";
+import { SearchResults } from "@/modules/search/results";
 import { BrandLogo } from "@/components/brand-logo";
 const navigation = [
   { href: "/", label: "داشبورد", icon: LayoutDashboard },
@@ -13,6 +14,10 @@ const navigation = [
   { href: "/units", label: "دستگاه‌ها", icon: Server },
   { href: "/tested-parts", label: "قطعات تست‌شده", icon: CircuitBoard },
   { href: "/serials", label: "ردیابی سریال", icon: Search },
+  { href: "/documents", label: "مستندات", icon: ClipboardList },
+  { href: "/search", label: "جستجوی پیشرفته", icon: Search },
+  { href: "/checklists", label: "چک‌لیست‌های تولید", icon: ClipboardList },
+  { href: "/workflow-settings", label: "تنظیمات مراحل", icon: Layers3 },
   { href: "/reports", label: "گزارش‌ها", icon: ChartNoAxesCombined },
   { href: "/admin", label: "مدیریت", icon: Settings2 },
   { href: "/catalog", label: "کاتالوگ و LOM", icon: Boxes },
@@ -38,8 +43,8 @@ export function WorkspaceShell({ children, date, user }: { children: React.React
       <Link href="/" className="flex items-center gap-3 px-7 py-8"><BrandLogo compact/><span><strong dir="ltr" className="block text-xl tracking-wider">ATLAS</strong><span className="text-xs text-slate-300">مدیریت فرآیند تولید</span></span></Link>
       <div className="mx-6 mb-5 border-t border-white/10"/>
       <p className="px-7 pb-3 text-xs text-slate-400">فضای کاری تولید</p>
-      <nav className="space-y-2 px-4">{navigation.map(({ href, label, icon: Icon }) => <Link key={href} href={href} onClick={() => setMenu(false)} aria-current={pathname === href ? "page" : undefined} className={cn("flex min-h-12 items-center gap-3 rounded-xl px-4 text-sm transition-colors", pathname === href ? "bg-teal-400/15 text-teal-200 ring-1 ring-teal-400/20" : "text-slate-300 hover:bg-white/10 hover:text-white")}><Icon size={20}/>{label}</Link>)}</nav>
-      <div className="mx-5 mt-auto mb-6 rounded-xl border border-white/10 bg-white/5 p-4"><div className="flex items-center gap-2 text-sm"><Boxes size={18} className="text-teal-300"/>یک مسیر، ردیابی کامل</div><p className="mt-2 text-xs leading-6 text-slate-300">از اولین قطعه تا تحویل نهایی دستگاه</p><div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs text-slate-400"><span>نسخه ارزیابی</span><span dir="ltr">M5 / 0.5.0</span></div></div>
+      <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-3">{navigation.map(({ href, label, icon: Icon }) => <Link key={href} href={href} onClick={() => setMenu(false)} aria-current={pathname === href ? "page" : undefined} className={cn("flex min-h-12 items-center gap-3 rounded-xl px-4 text-sm transition-colors", pathname === href ? "bg-teal-400/15 text-teal-200 ring-1 ring-teal-400/20" : "text-slate-300 hover:bg-white/10 hover:text-white")}><Icon size={20}/>{label}</Link>)}</nav>
+      <div className="mx-5 mt-auto mb-6 rounded-xl border border-white/10 bg-white/5 p-4"><div className="flex items-center gap-2 text-sm"><Boxes size={18} className="text-teal-300"/>یک مسیر، ردیابی کامل</div><p className="mt-2 text-xs leading-6 text-slate-300">از اولین قطعه تا تحویل نهایی دستگاه</p><div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs text-slate-400"><span>نسخه ارزیابی</span><span dir="ltr">M7 / 0.7.0</span></div></div>
     </aside>
     <div className="lg:mr-64">
       <header className="flex min-h-22 items-center gap-4 border-b border-border bg-card px-5 md:px-9">
@@ -48,14 +53,14 @@ export function WorkspaceShell({ children, date, user }: { children: React.React
         <div className="mr-auto hidden text-sm text-muted-foreground md:block">{date}</div>
         <SessionControls name={user.displayName}/>
       </header>
-      <div role="note" className="border-b border-teal-200 bg-teal-50 px-5 py-2.5 text-xs leading-6 text-teal-900 md:px-9">نسخه ارزیابی M5 — سفارش‌ها، دستگاه‌ها و ثبت و تعویض قطعات فعال‌اند؛ گردش تأیید مراحل در فاز بعد تکمیل می‌شود.</div>
+      <div role="note" className="border-b border-teal-200 bg-teal-50 px-5 py-2.5 text-xs leading-6 text-teal-900 md:px-9">نسخه ارزیابی M8 — مستندات نسخه‌دار، اسناد مشترک و جستجوی سراسری فعال‌اند.</div>
       <main id="main" className="mx-auto max-w-400 p-5 md:p-9">{children}</main>
       <footer className="flex flex-wrap justify-between gap-2 px-9 pb-6 text-xs text-muted-foreground"><span>شرکت پردازش و ذخیره‌سازی سریع داده</span><span dir="ltr">HPDS · Production Workspace</span></footer>
     </div>
-    <dialog id="workspace-search" ref={search} aria-labelledby="search-title" className="fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-lg rounded-2xl border border-border bg-card p-6 text-foreground shadow-xl backdrop:bg-slate-950/50">
+    <dialog id="workspace-search" ref={search} aria-labelledby="search-title" className="fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl border border-border bg-card p-6 text-foreground shadow-xl backdrop:bg-slate-950/50">
       <div className="mb-4 flex items-center justify-between"><h2 id="search-title" className="font-bold">رفتن به بخش‌ها</h2><Button variant="ghost" onClick={() => search.current?.close()} aria-label="بستن جستجو"><X size={20}/></Button></div>
-      <label htmlFor="global-search" className="sr-only">نام بخش</label><input id="global-search" autoFocus value={query} onChange={e => setQuery(e.target.value)} className="mb-4 min-h-12 w-full rounded-xl border border-border px-3" placeholder="نام بخش را بنویسید..."/>
-      <p className="mb-3 text-xs text-muted-foreground">جستجوی داده‌ها در M8 اضافه می‌شود.</p>
+      <label htmlFor="global-search" className="sr-only">نام بخش</label><input id="global-search" maxLength={100} autoFocus value={query} onChange={e => setQuery(e.target.value)} className="mb-4 min-h-12 w-full rounded-xl border border-border px-3" placeholder="نام بخش را بنویسید..."/>
+      <div className="mb-4 space-y-3 border-b border-border pb-4"><SearchResults query={query} onNavigate={() => search.current?.close()}/></div>
       {navigation.filter(n => n.label.includes(query.trim())).map(n => <Link key={n.href} onClick={() => search.current?.close()} href={n.href} className="flex min-h-12 items-center justify-between rounded-lg px-3 hover:bg-muted">{n.label}<ArrowUpLeft size={18}/></Link>)}
       {!navigation.some(n => n.label.includes(query.trim())) && <p className="py-6 text-center text-sm text-muted-foreground">بخشی با این نام پیدا نشد.</p>}
     </dialog>

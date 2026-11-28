@@ -11,6 +11,14 @@ test("AUTH-01/04: private pages redirect and anonymous mutations are rejected",a
   await page.screenshot({path:testInfo.outputPath("login.png"),fullPage:true});
   expect((await request.post("/api/admin/users",{data:{}})).status()).toBe(401);
   expect((await request.get("/api/admin/audit")).status()).toBe(401);
+  for (const path of ["/documents", "/search"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/login$/);
+  }
+  for (const path of ["/api/documents", "/api/documents/options", "/api/search?q=admin", "/api/search/units", "/api/search/units/export"]) {
+    expect((await request.get(path)).status(), path).toBe(401);
+  }
+  expect((await request.post("/api/documents", { data: "anonymous file", headers: { "content-type": "application/octet-stream" } })).status()).toBe(401);
   expect((await request.post("/api/auth/login",{data:{username:"admin",password:"x"},headers:{origin:"https://untrusted.invalid"}})).status()).toBe(403);
 });
 async function login(request:APIRequestContext,username=process.env.SEED_ADMIN_USERNAME!,password=process.env.SEED_ADMIN_PASSWORD!) {

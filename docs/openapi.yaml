@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HPDS Atlas Internal API
-  version: 0.5.0
+  version: 0.8.0
   description: NFR-15 internal cookie-authenticated API. No external API-key access in phase one.
 servers:
   - url: /
@@ -559,6 +559,237 @@ paths:
       requestBody: { $ref: '#/components/requestBodies/JsonObject' }
       responses:
         '200': { description: Physical and tested-part status synchronized with history }
+  /api/workflow/units/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      responses:
+        '200': { description: Unit, current and archived workflow cycles, steps, evidence files, history and actor permissions }
+  /api/workflow/dashboard:
+    get:
+      responses:
+        '200': { description: Actual production counts and current-role actionable stages; first 100 plus total }
+  /api/workflow/templates:
+    get:
+      description: workflow.configure required.
+      responses:
+        '200': { description: Immutable template versions, defaults, role codes and product scopes }
+    post:
+      description: workflow.configure; scopeKey, expectedLatestVersion, reason and steps. Validated DAG; creates an immutable version without changing existing workflows.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: Template published }
+        '409': { description: Outdated expected template version }
+  /api/workflow/units/{id}/template:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      description: workflow.control; expectedUnitRevision, optional applicable templateId and reason. Creates a new cycle retaining prior runs.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: New workflow cycle created }
+  /api/workflow/steps/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      description: expectedRevision, expectedUnitRevision, action, reason, notes, atpExecutor, atpConfirmed. Execute/approve/control permission and configured role enforced. Self-review forbidden. Final approval atomically places unit in warehouse.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Stage transition and immutable event recorded }
+        '400': { description: Invalid state, dependency, evidence requirement or self review }
+        '403': { description: Unauthorized role, permission or performer }
+        '409': { description: Stale unit/step revision, submitted evidence or archived cycle }
+  /api/workflow/steps/{id}/files:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      description: Current performer only; raw binary with URI-encoded X-File-Name and X-File-Title plus X-Step-Revision and X-Unit-Revision. Appends a file to the current attempt.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '201': { description: Private evidence file stored with SHA-256 and actor }
+        '409': { description: Stage or unit changed during upload }
+  /api/workflow/files/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      responses:
+        '200': { description: Authenticated attachment download; no inline execution }
+  /api/checklists/steps/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      responses:
+        '200': { description: Bound template, attempts, answers, context, documents, history and edit permission }
+  /api/checklists/instances/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      description: Current performer only. expectedRevision, expectedStepRevision, expectedUnitRevision, reason, action SAVE or REFRESH, and answers. REFRESH archives prior context and resets answers. Submitted attempts are immutable.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Answers and audit event recorded; instance, stage and unit revisions incremented }
+        '403': { description: Another performer, submitted instance or previous attempt }
+        '409': { description: Stale revision, archived workflow or changed device context }
+  /api/checklists/options:
+    get:
+      description: checklists.configure required.
+      responses:
+        '200': { description: Templates, references, products, parts and categories }
+  /api/checklists/templates:
+    post:
+      description: checklists.configure required. Immutable code/scope template version with sections, typed items, conditions, optional part references and sample flag. expectedLatestVersion and reason required.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: Template version published without changing existing bindings }
+        '409': { description: Outdated expected version }
+  /api/checklists/references:
+    post:
+      description: checklists.configure required. partModelId, expectedLatestVersion, reason and values with unique key, label and value.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: Immutable part reference version published }
+  /api/checklists/documents:
+    get:
+      parameters:
+        - { in: query, name: q, schema: { type: string, maxLength: 100 } }
+      responses:
+        '200': { description: Latest 100 frozen document records, total and configure permission }
+  /api/checklists/documents/{id}/print:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      responses:
+        '200': { description: Authenticated A4 RTL HTML with local font/logo, frozen header, responses, signatures and content hash }
+  /api/checklists/documents/{id}/pdf:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      responses:
+        '200': { description: Authenticated PDF attachment rendered by a local browser without external network requests }
+        '503': { description: Browser unavailable or rendering capacity exhausted; HTML printing remains available }
+  /api/documents:
+    get:
+      parameters:
+        - { in: query, name: q, schema: { type: string, maxLength: 100 } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Logical document page with immutable versions and effective manager permission }
+    post:
+      description: documents.manage required. Raw body with URI-encoded X-File-Name, X-File-Title, X-File-Description and X-Change-Reason. X-Document-Version must be 0.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '201': { description: Document and first private file version recorded }
+        '413': { description: Operational byte limit exceeded }
+  /api/documents/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      responses:
+        '200': { description: All versions and connection history; authenticated readers }
+  /api/documents/{id}/versions:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      description: documents.manage or the originating attempt performer. X-Document-Version is the expected latest version; performer also supplies X-Step-Revision and X-Unit-Revision. No existing target is silently updated.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '201': { description: Immutable file version appended }
+        '409': { description: Stale expected version or context }
+  /api/documents/options:
+    get:
+      description: documents.manage required; q optionally finds existing unit identifiers.
+      responses:
+        '200': { description: Product models, stage keys and matching unit revisions }
+  /api/documents/steps/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      responses:
+        '200': { description: Current and historical attempt links, pinned versions, removals and edit capabilities }
+  /api/documents/units/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      responses:
+        '200': { description: Unit references and document versions from all workflow cycles }
+  /api/documents/models/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      responses:
+        '200': { description: Model guide references and historical removals }
+  /api/documents/links:
+    post:
+      description: versionId, target MODEL/UNIT/STEP, targetIds, reason and relevant step/unit revisions. MODEL additionally requires stepKey; versions are explicitly pinned. Shared guides never satisfy execution evidence.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '201': { description: References recorded atomically; prior same-document references archived }
+        '403': { description: Unauthorized performer or read-only attempt }
+        '409': { description: Stale unit or stage revision }
+  /api/documents/links/{id}/remove:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      description: Record reason and relevant expected revisions. Binary, version and prior link remain immutable.
+      requestBody: { $ref: '#/components/requestBodies/JsonObject' }
+      responses:
+        '200': { description: Removal event appended }
+  /api/documents/versions/{id}/download:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      responses:
+        '200': { description: Authenticated immutable file attachment }
+        '206': { description: Single bounded HTTP byte range }
+        '416': { description: Unsatisfiable or unsupported range }
+    head:
+      responses:
+        '200': { description: File metadata without a response body }
+  /api/documents/versions/{id}/preview:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      responses:
+        '200': { description: Inline verified PDF or raster image; TIFF first page converted to PNG }
+        '206': { description: Byte range of preview representation }
+        '415': { description: Preview unsupported; original can be downloaded }
+        '422': { description: Image cannot be decoded within preview resource limits }
+    head:
+      responses:
+        '200': { description: Preview metadata without body }
+  /api/search:
+    get:
+      parameters:
+        - { in: query, name: q, required: true, schema: { type: string, minLength: 2, maxLength: 100 } }
+      responses:
+        '200': { description: Normalized and one-edit-tolerant search grouped by entity kind with safe destinations }
+  /api/search/options:
+    get:
+      responses:
+        '200': { description: Authenticated filter choices; no credential or session fields }
+  /api/search/units:
+    get:
+      description: q, customerId, productModelId, partModelId, purposeId, createdById, performedById, approvedById, family, stepKey, status, from/to ISO calendar dates, hasDocument yes/no, sort, direction, page. See M8-API.md for inclusive Tehran-day semantics.
+      responses:
+        '200': { description: RepeatableRead total and sorted page of up to 50 matching units }
+  /api/search/units/export:
+    get:
+      description: Same advanced filters and ordering; explicit operational limit of 10000 rows.
+      responses:
+        '200': { description: RTL XLSX with frozen headers and actual filtered results }
+        '413': { description: Refine filters before export }
 components:
   securitySchemes:
     sessionCookie:
@@ -604,7 +835,7 @@ components:
         name: { type: string, minLength: 2, maxLength: 80 }
         permissions:
           type: array
-          maxItems: 13
+          maxItems: 19
           items:
             type: string
-            enum: [users.manage, roles.manage, audit.read, settings.manage, catalog.manage, tested-parts.manage, tested-parts.status, production.manage, production.control, parts.manage, parts.approve, parts.replace, parts.disposition]
+            enum: [users.manage, roles.manage, audit.read, settings.manage, catalog.manage, tested-parts.manage, tested-parts.status, production.manage, production.control, parts.manage, parts.approve, parts.replace, parts.disposition, workflow.execute, workflow.approve, workflow.control, workflow.configure, checklists.configure, documents.manage]

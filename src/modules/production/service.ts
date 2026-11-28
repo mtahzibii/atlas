@@ -1,3 +1,4 @@
+import { createWorkflow } from "@/modules/workflow/provision";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Prisma, ProductionUnit } from "@/generated/prisma/client";
@@ -129,6 +130,7 @@ export async function createOrder(input: unknown) {
     for (const p of [...plans.filter(p => p.unitType === "DPE"), ...plans.filter(p => p.unitType === "DAE")]) {
       const expansionNumber = p.parentId ? await nextExpansion(tx, p.parentId, actorId, { id: p.id, identifier: p.identifier, orderId: order.id }, "افزودن DAE از سفارش تولید") : null;
       const unit = await tx.productionUnit.create({ data: { id: p.id, identifier: p.identifier, identifierYear: numbers.year, identifierSequence: p.sequence, orderId: order.id, orderLineId: lines[p.line].id, ordinal: p.ordinal, productModelId: p.productModelId, bomVersionId: p.bomVersionId, productSnapshot: p.snapshot, unitType: p.unitType, purposeId: data.order.purposeId, customerId: data.order.customerId, customerAssignedAt: data.order.customerId ? new Date() : null, parentId: p.parentId, expansionNumber, createdById: actorId } });
+      await createWorkflow(tx, unit, actorId);
       await recordEvent(tx, actorId, unit, order.id, "CREATED", "ایجاد از سفارش تولید", undefined, { identifier: unit.identifier, customerId: unit.customerId, bomVersionId: unit.bomVersionId, parentId: unit.parentId });
     }
     await tx.unitIdentifierCounter.upsert({ where: { year: numbers.year }, create: { year: numbers.year, lastValue: plans.at(-1)!.sequence }, update: { lastValue: plans.at(-1)!.sequence } });

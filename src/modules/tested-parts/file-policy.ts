@@ -1,7 +1,7 @@
 import path from "node:path";
 export function attachmentName(name: string) { return encodeURIComponent(name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`); }
 export function safeLogName(name: string) {
-  const safe = name.replace(/\\/g, "/").split("/").pop()!.normalize("NFKC").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069<>:"|?*]/g, "_").replace(/[. ]+$/, "").slice(0, 180);
+  const safe = Array.from(name.replace(/\\/g, "/").split("/").pop()!.normalize("NFKC").replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069<>:"|?*]/g, "_").replace(/[. ]+$/, "")).slice(0, 180).join("");
   if (!safe || safe === "." || safe === "..") throw new Error("نام فایل معتبر نیست.");
   return safe;
 }
