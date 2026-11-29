@@ -8,6 +8,8 @@ import { productionMutation, recordEvent } from "@/modules/production/service";
 import { normalizeSerial, serialSchema } from "@/modules/tested-parts/policy";
 import { assertEntry, assertWritable, basePlan, changeSchema, decisionSchema, installSchema, modelAllowed, planSchema, type PlanRow } from "./policy";
 import type { BomSnapshotRow } from "@/modules/catalog/schemas";
+import { actInTransaction } from "@/modules/workflow/service";
+import { actionSchema } from "@/modules/workflow/policy";
 
 type Tx = Prisma.TransactionClient;
 const person = { id: true, displayName: true };
@@ -112,8 +114,21 @@ export async function install(id: string, input: unknown) {
   const data = installSchema.parse(input);
   return productionMutation("parts.manage", async (tx, actorId) => {
     const unit = await unitRecord(tx, id, data.expectedRevision); writable(unit, "INSTALL"); const plan = await currentPlan(tx, unit);
+    const stage = data.completeStage ? await tx.workflowStep.findFirst({where:{key:"PARTS",run:{unitId:id}},orderBy:{run:{cycle:"desc"}}}) : null;
+    if(data.completeStage){
+      await grant(tx,actorId,"workflow.execute");
+      if(!stage || !["NOT_STARTED","FAILED","IN_PROGRESS"].includes(stage.status))throw new AppError("مرحله ثبت قطعات قابل تکمیل نیست.",409);
+      if(plan.version!==0)throw new AppError("این دستگاه دارای LOM تغییر یافته است؛ ابتدا از عملیات دستگاه بررسی کنید.",409);
+      for(const entry of data.entries){const row=plan.rows.find(r=>r.key===entry.rowKey);if(row?.partModelId&&!row.variable&&row.partModelId!==entry.partModelId)throw new AppError("مدل قطعه باید مطابق LOM سفارش باشد.");}
+    }
     const result = []; for (const entry of data.entries) result.push(await addComponent(tx, actorId, unit, plan, entry, data.reason));
-    await bump(tx, unit); return { installed: result.length, warnings: result.filter(c => !c.testVerified && (c.snapshot as { requiresTest?: boolean }).requiresTest).length };
+    await bump(tx, unit);
+    if(stage){
+      const perform=async(action:string)=>{const current=await tx.workflowStep.findUniqueOrThrow({where:{id:stage.id}}),fresh=await tx.productionUnit.findUniqueOrThrow({where:{id}});return actInTransaction(tx,actorId,stage.id,actionSchema.parse({action,expectedRevision:current.revision,expectedUnitRevision:fresh.revision,reason:data.reason}));};
+      if(["NOT_STARTED","FAILED"].includes(stage.status))await perform("START");
+      await perform("COMPLETE");
+    }
+    return { installed: result.length, warnings: result.filter(c => !c.testVerified && (c.snapshot as { requiresTest?: boolean }).requiresTest).length };
   });
 }
 async function closeComponent(tx: Tx, actorId: string, component: UnitComponent, unit: ProductionUnit, reason: string, disposition: string) {

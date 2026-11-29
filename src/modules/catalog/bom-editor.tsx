@@ -1,4 +1,5 @@
 "use client";
+import { Toast } from "@/components/toast";
 import { useState } from "react";
 import { Plus, Copy, Save, Trash2, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,7 +30,7 @@ export function BomEditor({ data, reload }: { data: CatalogData; reload: () => P
   return <div className="space-y-5">
     <div className="panel grid gap-4 p-5 md:grid-cols-2"><Select label="مدل محصول" value={productId} disabled={editing} onChange={id => { setProductId(id); setVersionId(""); setError(""); setNotice(""); }}><option value="">انتخاب محصول</option>{data.products.map(p => <option key={p.id} value={p.id}>{p.partNumber} — {p.name}</option>)}</Select><Select label="نسخه محفوظ LOM" disabled={editing || !versions.length} value={viewed?.id ?? ""} onChange={setVersionId}><option value="">انتخاب نسخه</option>{versions.map(b => <option key={b.id} value={b.id}>نسخه {persianDigits(b.version)} — {b.customerId ? data.customers.find(c => c.id === b.customerId)?.name : b.orderReference ? b.orderReference : "استاندارد"} — {jalaliDate(b.createdAt)}</option>)}</Select></div>
     {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-danger">{error}</p>}
-    {notice && <p role="status" className="rounded-xl bg-teal-50 p-4 text-sm text-success">{notice}</p>}
+    {notice && <Toast message={notice}/>}
     {editing ? <form className="panel space-y-5 p-5" onSubmit={async e => {
       e.preventDefault(); setBusy(true); setError("");
       try {

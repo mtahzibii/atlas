@@ -100,16 +100,15 @@ test("@db M6: immutable template versions, explicit application and historical r
   } finally { await manager.dispose(); }
 });
 
-test("@db M6 UI: real dashboard, stage execution and independent review", async ({ page, playwright, baseURL }, testInfo) => {
-  await login(page.request); const f = await assemblyFixture(page.request), id = f.units[0].id; await orderForm(page.request, id);
-  await page.goto("/"); await expect(page.getByRole("heading", { name: "داشبورد", exact: true })).toBeVisible();
-  // The persistent isolated DB can contain more than 100 older tasks; the new fixture need not be on the first page.
-  await expect(page.getByRole("heading", { name: "در صف اقدام", exact: true })).toBeVisible(); await expect(page.getByRole("table")).toBeVisible();
-  expect((await (await page.request.get("/api/workflow/dashboard")).json()).totalTasks).toBeGreaterThan(0);
-  await page.goto(`/units/${id}?tab=steps`); const data = await state(page.request, id), first = data.runs[0].steps[0], card = page.locator(`#stage-${first.id}`);
-  await card.getByRole("button", { name: "شروع مرحله", exact: true }).click(); await card.getByLabel("توضیحات دریافت سفارش تولید", { exact: true }).fill("فرم سفارش بررسی شد"); await card.getByRole("button", { name: "ارسال برای تأیید", exact: true }).click();
-  await expect(card.getByText("تأیید این تلاش باید توسط فرد دیگری انجام شود.", { exact: true })).toBeVisible(); await expect(card.getByRole("button", { name: "تأیید مرحله", exact: true })).toHaveCount(0);
-  const manager = await playwright.request.newContext({ baseURL }); try { await login(manager, "manager", process.env.SEED_DEMO_PASSWORD!); await operate(manager, id, "ORDER", "APPROVE"); } finally { await manager.dispose(); }
-  await page.getByRole("button", { name: "تازه کردن مراحل", exact: true }).click(); await expect(card.getByText("تأییدشده", { exact: true })).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath("m6-workflow.png"), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+test("@db M8.1 UI: dashboard statistics and direct completion unlock the next stage",async({page},testInfo)=>{
+  await login(page.request);const f=await assemblyFixture(page.request),id=f.units[0].id;await orderForm(page.request,id);
+  await page.goto("/");await expect(page.getByRole("heading",{name:"داشبورد",exact:true})).toBeVisible();await expect(page.getByRole("heading",{name:"آمار تولید به تفکیک نوع محصول",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"پنج دستگاه اخیر تولیدشده",exact:true})).toBeVisible();
+  await expect(page.getByRole("link",{name:"مشاهده تمام دستگاه‌ها",exact:true})).toHaveAttribute("href","/units");
+  await expect(page.getByRole("link",{name:"مشاهده تمام قطعات تست‌شده",exact:true})).toHaveAttribute("href","/tested-parts");
+  await page.goto("/units/"+id+"?tab=steps");const data=await state(page.request,id),first=data.runs[0].steps[0],card=page.locator("#stage-"+first.id);
+  await card.getByLabel("توضیحات دریافت سفارش تولید (اختیاری)",{exact:true}).fill("فرم سفارش بررسی شد");await card.getByRole("button",{name:"تأیید مرحله اول",exact:true}).click();await expect(card.getByText("انجام شد",{exact:true})).toBeVisible();
+  const saved=await state(page.request,id);expect(saved.runs[0].steps[0].completionMode).toBe("DIRECT");expect(saved.runs[0].steps[0].approvedById).toBe(null);
+  const second=page.locator("#stage-"+saved.runs[0].steps[1].id);await expect(second.getByRole("button",{name:"شروع مرحله",exact:true})).toHaveCount(0);await expect(second.getByRole("link",{name:"ثبت سریال قطعات",exact:true})).toHaveAttribute("href","/units/"+id+"?tab=parts");
+  await expect(card.getByText("اسناد مشترک و نسخه‌های سند",{exact:true})).toHaveCount(0);await page.screenshot({path:testInfo.outputPath("direct-stage.png"),fullPage:true});
 });

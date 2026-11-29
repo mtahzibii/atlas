@@ -11,7 +11,7 @@ function today() {
   const parts = new Intl.DateTimeFormat("en-US-u-ca-persian", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
   return ["year", "month", "day"].map(type => parts.find(p => p.type === type)!.value).join("/");
 }
-export function DatePicker({ label, value, onChange, required = false }: { label: string; value: string; onChange: (value: string) => void; required?: boolean }) {
+export function DatePicker({ label, value, onChange, required = false, compact = false }: { label: string; value: string; onChange: (value: string) => void; required?: boolean; compact?: boolean }) {
   const id = useId(), dialog = useRef<HTMLDialogElement>(null);
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const valid = !value || jalaliInput.safeParse(value).success;
@@ -19,9 +19,9 @@ export function DatePicker({ label, value, onChange, required = false }: { label
   function choose(date: string) { onChange(date); dialog.current?.close(); }
   const year = Number(format(month, "yyyy")), monthIndex = Number(format(month, "MM")) - 1;
   const offset = (getDay(month) + 1) % 7;
-  return <div className="min-w-0 space-y-2">
+  return <div className="min-w-0 flex flex-col gap-2">
     <label htmlFor={id} className="block text-sm font-medium">{label}</label>
-    <div className="relative"><Input id={id} required={required} dir="ltr" value={persianDigits(value)} placeholder="انتخاب تاریخ" aria-invalid={!valid} aria-describedby={!valid ? `${id}-error` : undefined} onClick={open} onKeyDown={e => { if (e.key === "ArrowDown") { e.preventDefault(); open(); } }} onChange={e => onChange(e.target.value)} className="pl-12"/><button type="button" aria-label={`انتخاب ${label}`} aria-haspopup="dialog" aria-controls={`${id}-calendar`} className="absolute inset-y-0 left-0 flex w-12 items-center justify-center rounded-l-xl text-primary hover:bg-muted" onClick={open}><CalendarDays size={20}/></button></div>
+    <div className="relative"><Input id={id} required={required} dir="ltr" value={persianDigits(value)} placeholder="انتخاب تاریخ" aria-invalid={!valid} aria-describedby={!valid ? `${id}-error` : undefined} onClick={open} onKeyDown={e => { if (e.key === "ArrowDown") { e.preventDefault(); open(); } }} onChange={e => onChange(e.target.value)} className={compact ? "h-9 min-h-9 pl-10" : "pl-12"}/><button type="button" title={`انتخاب ${label}`} aria-label={`انتخاب ${label}`} aria-haspopup="dialog" aria-controls={`${id}-calendar`} className={`absolute inset-y-0 left-0 flex ${compact ? "w-10" : "w-12"} items-center justify-center rounded-l-xl text-primary hover:bg-muted`} onClick={open}><CalendarDays size={20}/></button></div>
     {!valid && <p id={`${id}-error`} className="text-xs text-danger">تاریخ معتبر را از تقویم انتخاب کنید.</p>}
     <dialog ref={dialog} id={`${id}-calendar`} aria-labelledby={`${id}-title`} onClick={e => { if (e.target === dialog.current) dialog.current.close(); }} className="fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-sm rounded-2xl border border-border bg-card p-5 text-foreground shadow-2xl backdrop:bg-slate-950/40">
       <div className="mb-5 flex items-center justify-between"><h2 id={`${id}-title`} className="flex items-center gap-2 font-bold"><CalendarDays size={19}/>انتخاب {label}</h2><Button type="button" variant="ghost" aria-label="بستن تقویم" onClick={() => dialog.current?.close()}><X size={18}/></Button></div>

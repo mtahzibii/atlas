@@ -70,7 +70,8 @@ export async function publishReference(input: unknown) {
 }
 export async function documents(q: string) {
   const actor = await requireActor(); const term = z.string().trim().max(100).parse(q), db = getDb();
+  const templates = await db.checklistTemplate.findMany({where:{scopeKey:"DEFAULT",isSample:false,code:{in:["HW_INSTALL","HW_CHECK","SW_INSTALL","SW_CHECK","FINAL"]}},orderBy:[{code:"asc"},{version:"desc"}]});
   const where = term ? { instance: { binding: { step: { run: { unit: { identifier: { contains: term, mode: "insensitive" as const } } } } } } } : {};
-  const [total, items] = await db.$transaction([db.checklistDocument.count({ where }), db.checklistDocument.findMany({ where, take: 100, orderBy: { createdAt: "desc" }, include: { instance: { select: { attempt: true, binding: { select: { template: { select: { title: true } }, step: { select: { run: { select: { unit: { select: { id: true, identifier: true } } } } } } } } } } } })]); return { items, total, canConfigure: actor.permissions.includes("checklists.configure") };
+  const [total, items] = await db.$transaction([db.checklistDocument.count({ where }), db.checklistDocument.findMany({ where, take: 100, orderBy: { createdAt: "desc" }, include: { instance: { select: { attempt: true, binding: { select: { template: { select: { title: true } }, step: { select: { run: { select: { unit: { select: { id: true, identifier: true } } } } } } } } } } } })]); return { templates: [...new Map(templates.slice().reverse().map(t=>[t.code,t])).values()], items, total, canConfigure: actor.permissions.includes("checklists.configure") };
 }
 export async function documentData(id: string) { await requireActor(); z.string().uuid().parse(id); const row = await getDb().checklistDocument.findUnique({ where: { id } }); if (!row) throw new AppError("سند پیدا نشد.", 404); if (digest(row.content) !== row.sha256) throw new AppError("یکپارچگی سند قابل تأیید نیست.", 500); return row; }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bomRowSchema } from "@/modules/catalog/schemas";
 import { jalaliInput } from "../../lib/date";
 export const unitStatuses = ["WAITING", "IN_PRODUCTION", "PAUSED", "CANCELLED", "WAREHOUSE", "DELIVERED", "RETURNED"] as const;
 export const unitStatusNames: Record<string, string> = { WAITING: "در انتظار شروع", IN_PRODUCTION: "در حال تولید", PAUSED: "متوقف", CANCELLED: "لغو", WAREHOUSE: "تحویل‌شده به انبار", DELIVERED: "تحویل‌شده به مشتری", RETURNED: "برگشتی" };
@@ -12,6 +13,7 @@ export function orderStatus(states: string[]) {
   return "WAITING";
 }
 export const purposeDefaults = [
+  { code: "INTERNAL_USE", name: "استفاده داخلی", requiresCustomer: false },
   { code: "CUSTOMER_ORDER", name: "سفارش مشتری", requiresCustomer: true }, { code: "PREPRODUCTION", name: "پیش‌تولید", requiresCustomer: false },
   { code: "EXHIBITION", name: "نمایشگاه", requiresCustomer: false }, { code: "TEMPORARY_ORDER", name: "سفارش موقت", requiresCustomer: true }, { code: "CUSTOMER_TEST", name: "تست مشتری", requiresCustomer: true },
 ];
@@ -34,7 +36,7 @@ export function unitIdentifier(product: { family: string; partNumber: string }, 
   return config.template.replace(/\{(family|model|year|sequence)\}/g, (_, key: keyof typeof values) => values[key]);
 }
 export const purposeSchema = z.object({ name: z.string().trim().min(1).max(200), code: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9_]{2,39}$/), requiresCustomer: z.boolean(), active: z.boolean().default(true) });
-export const orderSchema = z.object({ number: z.string().normalize("NFKC").trim().toUpperCase().min(1).max(80).regex(/^[^\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]+$/), customerId: z.string().uuid().nullable().default(null), customerName: z.string().normalize("NFKC").trim().max(300).default(""), purposeId: z.string().uuid(), priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).default("NORMAL"), dueAt: z.union([z.literal(""), jalaliInput]).optional(), notes: z.string().trim().max(3000).default(""), lines: z.array(z.object({ productModelId: z.string().uuid(), bomVersionId: z.string().uuid(), quantity: z.number().int().min(1).max(100), parentUnitId: z.string().uuid().nullable().default(null), parentLineIndex: z.number().int().min(0).max(19).nullable().default(null), parentUnitIndex: z.number().int().min(0).max(99).default(0) }).refine(l => !(l.parentUnitId && l.parentLineIndex !== null), "فقط یک والد انتخاب کنید.")).min(1).max(20) }).refine(v => v.lines.reduce((n, l) => n + l.quantity, 0) <= 100, "در هر ثبت حداکثر ۱۰۰ دستگاه مجاز است.");
+export const orderSchema = z.object({ existingOrderId: z.string().uuid().optional(), expectedOrderRevision: z.number().int().min(0).optional(), number: z.string().normalize("NFKC").trim().toUpperCase().max(80).regex(/^[^\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]*$/).default(""), customerId: z.string().uuid().nullable().default(null), customerName: z.string().normalize("NFKC").trim().max(300).default(""), purposeId: z.string().uuid(), priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).default("NORMAL"), dueAt: z.union([z.literal(""), jalaliInput]).optional(), notes: z.string().trim().max(3000).default(""), lines: z.array(z.object({ productModelId: z.string().uuid(), bomVersionId: z.string().uuid(), quantity: z.number().int().min(1).max(100).default(1), customRows: z.array(bomRowSchema).min(1).max(300).optional(), parentUnitId: z.string().uuid().nullable().default(null), parentLineIndex: z.number().int().min(0).max(19).nullable().default(null), parentUnitIndex: z.number().int().min(0).max(99).default(0) }).refine(l => !(l.parentUnitId && l.parentLineIndex !== null), "فقط یک والد انتخاب کنید.")).min(1).max(20) }).refine(v => v.lines.reduce((n, l) => n + l.quantity, 0) <= 100, "در هر ثبت حداکثر ۱۰۰ دستگاه مجاز است.");
 export const createOrderSchema = z.object({ order: orderSchema, expectedIdentifiers: z.array(z.string().max(180)).min(1).max(100), confirmIdentifiers: z.literal(true, { error: "شناسه‌های پیشنهادی را تأیید کنید." }), acknowledgeGaps: z.boolean().default(false) });
 const ip = z.string().trim().max(45).refine(v => !v || z.ipv4().safeParse(v).success || z.ipv6().safeParse(v).success, "نشانی IP معتبر وارد کنید.");
 export const unitEditSchema = z.object({ expectedRevision: z.number().int().min(0), ipmiIp: ip, internalIp: ip, notes: z.string().trim().max(3000), reason: z.string().trim().min(3).max(3000) });

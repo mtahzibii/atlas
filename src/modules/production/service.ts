@@ -1,3 +1,4 @@
+import { publishBom, resolveBomRows } from "@/modules/catalog/service";
 import { createWorkflow } from "@/modules/workflow/provision";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -9,7 +10,7 @@ import { setAuditActor } from "@/modules/audit/service";
 import { requireActor } from "@/modules/auth/service";
 import type { Permission } from "@/modules/auth/policy";
 import type { OrderPreview } from "./types";
-import type { BomSnapshotRow } from "@/modules/catalog/schemas";
+import { bomRowSchema, type BomSnapshotRow } from "@/modules/catalog/schemas";
 import { actionSchema, createOrderSchema, identifierConfigSchema, identifierDefaults, jalaliYear, orderEditSchema, orderSchema, orderStatus, purposeSchema, purposeNeedsCustomer, transition, unitEditSchema, unitIdentifier, unitStatuses } from "./policy";
 type Tx = Prisma.TransactionClient;
 const actorSelect = { id: true, displayName: true };
@@ -36,7 +37,7 @@ async function numbering(tx: Tx) {
 export async function productionOptions() {
   const actor = await requireActor(); const db = getDb();
   const [purposes, customers, products, boms, parents] = await Promise.all([
-    db.productionPurpose.findMany({ orderBy: { name: "asc" } }), db.customer.findMany({ orderBy: { name: "asc" } }),
+    db.productionPurpose.findMany({ orderBy: { name: "asc" } }), db.customer.findMany({ orderBy: { name: "asc" },select:{id:true,name:true,code:true,abbreviation:true,address:true,activity:true,website:true,description:true,active:true} }),
     db.productModel.findMany({ orderBy: { partNumber: "asc" } }), db.bomVersion.findMany({ select: { id: true, productModelId: true, version: true, customerId: true, orderReference: true }, orderBy: { version: "desc" } }),
     db.productionUnit.findMany({ where: { unitType: "DPE", status: { not: "CANCELLED" } }, select: { id: true, identifier: true, customerId: true, status: true }, orderBy: { createdAt: "desc" } }),
   ]);
@@ -44,9 +45,9 @@ export async function productionOptions() {
 }
 export async function productionBom(id: string) {
   await requireActor(); z.string().uuid().parse(id);
-  const bom = await getDb().bomVersion.findUnique({ where: { id }, select: { id: true, productModelId: true, version: true, rows: true } });
+  const bom = await getDb().bomVersion.findUnique({ where: { id }, select: { id: true, productModelId: true, version: true, rows: true,customerId:true,orderReference:true } });
   if (!bom) throw new AppError("لیست قطعات پیدا نشد.", 404);
-  return bom;
+  return {...bom,customized:!!(bom.customerId || bom.orderReference)};
 }
 async function planOrder(tx: Tx, data: z.output<typeof orderSchema>) {
   const purpose = await tx.productionPurpose.findUnique({ where: { id: data.purposeId } });
@@ -55,13 +56,19 @@ async function planOrder(tx: Tx, data: z.output<typeof orderSchema>) {
   if (!needsCustomer && (data.customerId || data.customerName)) throw new AppError("برای این هدف تولید، مشتری در زمان ایجاد سفارش ثبت نمی‌شود؛ تخصیص بعدی از شناسنامه دستگاه انجام می‌شود.");
   let customer = data.customerId ? await tx.customer.findUnique({ where: { id: data.customerId } }) : null;
   if (data.customerId && (!customer?.active || data.customerName && customer.name !== data.customerName)) throw new AppError("نام مشتری انتخاب‌شده معتبر نیست؛ نام را دوباره بررسی کنید.");
-  if (!data.customerId && data.customerName) customer = await tx.customer.findFirst({ where: { name: { equals: data.customerName, mode: "insensitive" } } });
+
   if (customer && !customer.active) throw new AppError("این مشتری غیرفعال است؛ از پنل مدیریت آن را بررسی کنید.");
   data.customerId = customer?.id ?? null;
-  if (await tx.productionOrder.findUnique({ where: { number: data.number } })) throw new AppError("شماره سفارش قبلاً ثبت شده است.", 409);
-  if (needsCustomer && !data.customerId && !data.customerName) throw new AppError("نام مشتری را وارد کنید.");
+
+  if (needsCustomer && !customer) throw new AppError("ابتدا مشتری را در کاتالوگ ثبت کنید و سپس از فهرست انتخاب کنید.");
   if (data.customerId && !await tx.customer.count({ where: { id: data.customerId, active: true } })) throw new AppError("مشتری فعال را انتخاب کنید.");
   const numbers = await numbering(tx); let sequence = numbers.last;
+  const existing = data.existingOrderId ? await tx.productionOrder.findUnique({ where: { id: data.existingOrderId } }) : null;
+  if (data.existingOrderId && (!existing || existing.revision !== data.expectedOrderRevision)) throw new AppError("سفارش تغییر کرده است؛ دوباره دریافت کنید.", 409);
+  if (existing) { if (existing.customerId !== data.customerId || existing.purposeId !== data.purposeId || await tx.productionUnit.count({ where: { orderId: existing.id, status: { not: "CANCELLED" } } }) === 0) throw new AppError("افزودن دستگاه به این سفارش مجاز نیست."); data.number = existing.number; data.priority = existing.priority as typeof data.priority; data.notes=existing.notes;data.dueAt=existing.dueAt ?? ""; }
+  data.number ||= "ORD-"+numbers.year+"-"+String(numbers.last+1).padStart(6,"0");
+  const duplicate = await tx.productionOrder.findUnique({ where: { number: data.number } });
+  if (duplicate && duplicate.id !== existing?.id) throw new AppError("شماره سفارش قبلاً ثبت شده است.",409);
   const plans: { id: string; identifier: string; sequence: number; line: number; ordinal: number; productModelId: string; bomVersionId: string; unitType: string; snapshot: Prisma.InputJsonObject; parentId: string | null }[] = [];
   const lineSnapshots: OrderPreview["lines"] = [];
   for (const [index, line] of data.lines.entries()) {
@@ -69,8 +76,13 @@ async function planOrder(tx: Tx, data: z.output<typeof orderSchema>) {
     const bom = await tx.bomVersion.findUnique({ where: { id: line.bomVersionId } });
     if (!product?.active || !bom || bom.productModelId !== product.id) throw new AppError(`مدل و نسخه LOM ردیف ${index + 1} معتبر نیست.`);
     if (bom.customerId && bom.customerId !== data.customerId || bom.orderReference && bom.orderReference.trim().toUpperCase() !== data.number) throw new AppError("LOM سفارشی متعلق به مشتری یا سفارش دیگری است.");
+    if(line.customRows) {
+      const source=bom.rows as unknown as BomSnapshotRow[];
+      if(source.length!==line.customRows.length)throw new AppError("در شخصی‌سازی سفارش، مدل و تعداد قطعات قابل تغییر است؛ ساختار ردیف‌ها باید حفظ شود.");
+      line.customRows=line.customRows.map((change,i)=>{const row=source[i];return bomRowSchema.parse({categoryId:row.categoryId,partModelId:change.partModelId,quantity:change.quantity,variable:row.variable,optional:row.optional,alternativeIds:row.partModelId===change.partModelId?row.alternativeIds:[],notes:row.notes});});
+    }
     if (product.unitType === "DPE" && (line.parentUnitId || line.parentLineIndex !== null)) throw new AppError("شاسی DPE نمی‌تواند والد داشته باشد.");
-    lineSnapshots.push({ position: index, quantity: line.quantity, product: { id: product.id, name: product.name, partNumber: product.partNumber, family: product.family, unitType: product.unitType, chassisBrand: product.chassisBrand, controllerModel: product.controllerModel, description: product.description }, bom: { id: bom.id, version: bom.version, rows: bom.rows as unknown as BomSnapshotRow[] } });
+    lineSnapshots.push({ position: index, quantity: line.quantity, product: { id: product.id, name: product.name, partNumber: product.partNumber, family: product.family, unitType: product.unitType, chassisBrand: product.chassisBrand, controllerModel: product.controllerModel, description: product.description }, bom: { id: bom.id, version: bom.version, customized: !!line.customRows || !!bom.customerId || !!bom.orderReference, rows: line.customRows ? await resolveBomRows(tx, line.customRows) : bom.rows as unknown as BomSnapshotRow[] } });
     for (let ordinal = 0; ordinal < line.quantity; ordinal++) {
       let identifier: string; try { identifier = unitIdentifier(product, numbers.year, ++sequence, numbers.config); } catch (e) { throw new AppError((e as Error).message); }
       plans.push({ id: randomUUID(), identifier, sequence, line: index, ordinal, productModelId: product.id, bomVersionId: bom.id, unitType: product.unitType, parentId: line.parentUnitId, snapshot: { name: product.name, partNumber: product.partNumber, family: product.family, unitType: product.unitType, chassisBrand: product.chassisBrand, controllerModel: product.controllerModel } });
@@ -89,7 +101,7 @@ async function planOrder(tx: Tx, data: z.output<typeof orderSchema>) {
     if (!p.parentId && (purpose.code !== "PREPRODUCTION" || data.customerId || data.customerName)) throw new AppError("DAE بدون والد فقط برای پیش‌تولید بدون مشتری مجاز است.");
   }
   if (new Set(plans.map(p => p.identifier)).size !== plans.length || await tx.productionUnit.count({ where: { identifier: { in: plans.map(p => p.identifier) } } })) throw new AppError("شناسه پیشنهادی تکراری است؛ تنظیم الگو را بررسی کنید.", 409);
-  return { plans, numbers, lineSnapshots, customer, purpose, newCustomerName: !customer && data.customerName ? data.customerName : null };
+  return { plans, numbers, lineSnapshots, customer, purpose, existing };
 }
 export async function previewOrder(input: unknown) {
   const data = orderSchema.parse(input);
@@ -98,10 +110,10 @@ export async function previewOrder(input: unknown) {
     const parents = await tx.productionUnit.findMany({ where: { id: { in: [...new Set(plan.plans.flatMap(p => p.parentId ? [p.parentId] : []))] } }, select: { id: true, identifier: true } });
     return {
       generatedAt: new Date().toISOString(),
-      order: { number: data.number, priority: data.priority, dueAt: data.dueAt ? data.dueAt.toISOString() : null, notes: data.notes, purpose: { code: plan.purpose.code, name: plan.purpose.name }, customer: plan.customer ? { id: plan.customer.id, name: plan.customer.name, code: plan.customer.code, description: plan.customer.description, isNew: false } : data.customerName ? { id: null, name: data.customerName, code: null, description: "", isNew: true } : null },
+      order: { number: data.number, priority: data.priority, dueAt: data.dueAt ? data.dueAt.toISOString() : null, notes: data.notes, purpose: { code: plan.purpose.code, name: plan.purpose.name }, customer: plan.customer ? { id: plan.customer.id, name: plan.customer.name, code: plan.customer.code, description: plan.customer.description, abbreviation:plan.customer.abbreviation,address:plan.customer.address,activity:plan.customer.activity,website:plan.customer.website,logoData:plan.customer.logoData,isNew: false } : null },
       lines: plan.lineSnapshots, year: plan.numbers.year, hasGap: plan.numbers.hasGap,
       warnings: plan.numbers.hasGap ? [`شماره بعدی ${plan.numbers.last + 1} است؛ آخرین شماره صادرشده ${plan.numbers.issued} بوده است.`] : [],
-      units: plan.plans.map(p => ({ identifier: p.identifier, line: p.line, ordinal: p.ordinal, unitType: p.unitType, product: String(p.snapshot.partNumber), parentId: p.parentId, parentIdentifier: plan.plans.find(other => other.id === p.parentId)?.identifier ?? parents.find(other => other.id === p.parentId)?.identifier ?? null })),
+      units: plan.plans.map(p => ({ identifier: p.identifier, sequence: p.sequence, line: p.line, ordinal: p.ordinal, unitType: p.unitType, product: String(p.snapshot.partNumber), parentId: p.parentId, parentIdentifier: plan.plans.find(other => other.id === p.parentId)?.identifier ?? parents.find(other => other.id === p.parentId)?.identifier ?? null })),
     } satisfies OrderPreview;
   });
 }
@@ -117,16 +129,20 @@ async function nextExpansion(tx: Tx, parentId: string, actorId: string, child: {
 export async function createOrder(input: unknown) {
   const data = createOrderSchema.parse(input);
   return productionMutation("production.manage", async (tx, actorId) => {
-    const { plans, numbers, newCustomerName } = await planOrder(tx, data.order);
+    const { plans, numbers, existing } = await planOrder(tx, data.order);
     if (JSON.stringify(plans.map(p => p.identifier)) !== JSON.stringify(data.expectedIdentifiers)) throw new AppError("شناسه‌های پیشنهادی تغییر کرده‌اند؛ پیش‌نمایش تازه را بررسی و تأیید کنید.", 409);
     if (numbers.hasGap && !data.acknowledgeGaps) throw new AppError("هشدار فاصله شمارنده را تأیید کنید.");
-    if (newCustomerName) {
-      const customer = await tx.customer.create({ data: { name: newCustomerName, createdById: actorId } });
-      data.order.customerId = customer.id;
-    }
-    const order = await tx.productionOrder.create({ data: { number: data.order.number, customerId: data.order.customerId, purposeId: data.order.purposeId, priority: data.order.priority, dueAt: data.order.dueAt || null, notes: data.order.notes, createdById: actorId } });
+    const order = existing ?? await tx.productionOrder.create({ data: { number: data.order.number, customerId: data.order.customerId, purposeId: data.order.purposeId, priority: data.order.priority, dueAt: data.order.dueAt || null, notes: data.order.notes, createdById: actorId } });
     const lines = [];
-    for (const [index, line] of data.order.lines.entries()) lines.push(await tx.productionOrderLine.create({ data: { orderId: order.id, position: index, productModelId: line.productModelId, bomVersionId: line.bomVersionId, quantity: line.quantity } }));
+    const offset = existing ? (await tx.productionOrderLine.aggregate({where:{orderId:order.id},_max:{position:true}}))._max.position! + 1 : 0;
+    for (const [index, line] of data.order.lines.entries()) {
+      if (line.customRows) {
+        const latest = await tx.bomVersion.findFirst({where:{productModelId:line.productModelId},orderBy:{version:"desc"}});
+        const custom = await publishBom(tx,actorId,{productModelId:line.productModelId,expectedLatestVersion:latest?.version ?? 0,derivedFromId:line.bomVersionId,customerId:data.order.customerId,orderReference:order.number,reason:"شخصی‌سازی برای دستگاه "+plans.find(p=>p.line===index)!.identifier,rows:line.customRows});
+        line.bomVersionId=custom.id; plans.filter(p=>p.line===index).forEach(p=>p.bomVersionId=custom.id);
+      }
+      lines.push(await tx.productionOrderLine.create({data:{orderId:order.id,position:index+offset,productModelId:line.productModelId,bomVersionId:line.bomVersionId,quantity:line.quantity}}));
+    }
     for (const p of [...plans.filter(p => p.unitType === "DPE"), ...plans.filter(p => p.unitType === "DAE")]) {
       const expansionNumber = p.parentId ? await nextExpansion(tx, p.parentId, actorId, { id: p.id, identifier: p.identifier, orderId: order.id }, "افزودن DAE از سفارش تولید") : null;
       const unit = await tx.productionUnit.create({ data: { id: p.id, identifier: p.identifier, identifierYear: numbers.year, identifierSequence: p.sequence, orderId: order.id, orderLineId: lines[p.line].id, ordinal: p.ordinal, productModelId: p.productModelId, bomVersionId: p.bomVersionId, productSnapshot: p.snapshot, unitType: p.unitType, purposeId: data.order.purposeId, customerId: data.order.customerId, customerAssignedAt: data.order.customerId ? new Date() : null, parentId: p.parentId, expansionNumber, createdById: actorId } });
@@ -134,11 +150,12 @@ export async function createOrder(input: unknown) {
       await recordEvent(tx, actorId, unit, order.id, "CREATED", "ایجاد از سفارش تولید", undefined, { identifier: unit.identifier, customerId: unit.customerId, bomVersionId: unit.bomVersionId, parentId: unit.parentId });
     }
     await tx.unitIdentifierCounter.upsert({ where: { year: numbers.year }, create: { year: numbers.year, lastValue: plans.at(-1)!.sequence }, update: { lastValue: plans.at(-1)!.sequence } });
-    await recordEvent(tx, actorId, null, order.id, "ORDER_CREATED", "ثبت سفارش و تأیید شناسه‌ها", undefined, { number: order.number, identifiers: plans.map(p => p.identifier) });
+    if(existing) await bumpOrders(tx,[existing.id]);
+    await recordEvent(tx, actorId, null, order.id, existing ? "DEVICES_ADDED" : "ORDER_CREATED", "ثبت سفارش و تأیید شناسه‌ها", undefined, { number: order.number, identifiers: plans.map(p => p.identifier) });
     return { id: order.id, number: order.number, units: plans.map(p => ({ id: p.id, identifier: p.identifier })) };
   });
 }
-const relationUnit = { customer: true, purpose: true, order: { select: { id: true, number: true } }, parent: { select: { id: true, identifier: true, status: true } } } satisfies Prisma.ProductionUnitInclude;
+const relationUnit = { customer: true, purpose: true, order: { select: { id: true, number: true, files: { select: { id: true, name: true }, orderBy: { version: "desc" }, take: 1 } } }, parent: { select: { id: true, identifier: true, status: true } } } satisfies Prisma.ProductionUnitInclude;
 export async function unitDetail(id: string) {
   await requireActor(); z.string().uuid().parse(id);
   const unit = await getDb().productionUnit.findUnique({ where: { id }, include: { ...relationUnit, bomVersion: true, expansions: { select: { id: true, identifier: true, status: true, expansionNumber: true }, orderBy: { expansionNumber: "asc" } }, events: { include: { createdBy: { select: actorSelect } }, orderBy: { createdAt: "asc" } } } });
@@ -150,18 +167,18 @@ export async function orderDetail(id: string) {
   if (!order) throw new AppError("سفارش پیدا نشد.", 404); return { ...order, status: orderStatus(order.units.map(u => u.status)) };
 }
 const filterSchema = z.object({ q: z.string().trim().max(100).default(""), page: z.coerce.number().int().min(1).max(100000).default(1), customerId: z.string().uuid().optional(), productModelId: z.string().uuid().optional(), purposeId: z.string().uuid().optional(), status: z.string().max(30).optional() });
-export async function listProduction(kind: "orders" | "units", input: unknown) {
+export async function listProduction(kind: "orders" | "units", input: unknown, exporting = false) {
   await requireActor(); const f = filterSchema.parse(input); const db = getDb();
   if (kind === "units") {
     if (f.status && !unitStatuses.includes(f.status as typeof unitStatuses[number])) throw new AppError("وضعیت دستگاه معتبر نیست.");
     const where: Prisma.ProductionUnitWhereInput = { ...(f.q ? { OR: [{ identifier: { contains: f.q, mode: "insensitive" } }, { order: { number: { contains: f.q, mode: "insensitive" } } }] } : {}), ...(f.customerId ? { customerId: f.customerId } : {}), ...(f.productModelId ? { productModelId: f.productModelId } : {}), ...(f.purposeId ? { purposeId: f.purposeId } : {}), ...(f.status ? { status: f.status } : {}) };
-    const [total, items] = await db.$transaction([db.productionUnit.count({ where }), db.productionUnit.findMany({ where, include: relationUnit, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: (f.page - 1) * 50, take: 50 })]); return { items, total, page: f.page };
+    const [total, items] = await db.$transaction([db.productionUnit.count({ where }), db.productionUnit.findMany({ where, include: relationUnit, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: exporting ? 0 : (f.page - 1) * 50, take: exporting ? 10000 : 50 })]); return { items, total, page: f.page };
   }
   const stateFilters: Record<string, Prisma.ProductionOrderWhereInput> = { CANCELLED: { units: { every: { status: "CANCELLED" }, some: {} } }, COMPLETED: { units: { every: { status: { in: ["CANCELLED", "WAREHOUSE", "DELIVERED"] } }, some: { status: { not: "CANCELLED" } } } }, IN_PRODUCTION: { units: { some: { status: { in: ["IN_PRODUCTION", "RETURNED"] } } } }, PAUSED: { units: { some: { status: "PAUSED" }, none: { status: { in: ["IN_PRODUCTION", "RETURNED"] } } } }, WAITING: { units: { some: { status: "WAITING" }, none: { status: { in: ["IN_PRODUCTION", "RETURNED", "PAUSED"] } } } } };
   if (f.status && !stateFilters[f.status]) throw new AppError("وضعیت سفارش معتبر نیست.");
   const where: Prisma.ProductionOrderWhereInput = { ...(f.q ? { OR: [{ number: { contains: f.q, mode: "insensitive" } }, { units: { some: { identifier: { contains: f.q, mode: "insensitive" } } } }] } : {}), ...(f.customerId ? { customerId: f.customerId } : {}), ...(f.purposeId ? { purposeId: f.purposeId } : {}), ...(f.productModelId ? { units: { some: { productModelId: f.productModelId } } } : {}), ...(f.status ? { AND: [stateFilters[f.status]] } : {}) };
-  const [total, rows] = await db.$transaction([db.productionOrder.count({ where }), db.productionOrder.findMany({ where, include: { customer: true, purpose: true, units: { select: { status: true } } }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: (f.page - 1) * 50, take: 50 })]);
-  return { total, page: f.page, items: rows.map(o => ({ ...o, status: orderStatus(o.units.map(u => u.status)), unitCount: o.units.length })) };
+  const [total, rows] = await db.$transaction([db.productionOrder.count({ where }), db.productionOrder.findMany({ where, include: { customer: true, purpose: true, units: { select: { status: true, productSnapshot:true } } }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: exporting ? 0 : (f.page - 1) * 50, take: exporting ? 10000 : 50 })]);
+  return { total, page: f.page, items: rows.map(o => ({ ...o, status: orderStatus(o.units.map(u => u.status)), unitCount: o.units.length, productModels:[...new Set(o.units.map(u=>(u.productSnapshot as {partNumber:string}).partNumber))] })) };
 }
 export async function editUnit(id: string, input: unknown) {
   z.string().uuid().parse(id); const data = unitEditSchema.parse(input);

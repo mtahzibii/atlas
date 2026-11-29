@@ -79,9 +79,12 @@ export async function saveProduct(input: unknown, id?: string) {
 
 export async function saveCustomer(input: unknown, id?: string) {
   const parsed = customerSchema.parse(input);
-  const data = { ...parsed, code: parsed.code || null };
   if (id) z.string().uuid().parse(id);
   return catalogMutation(async (tx, actorId) => {
+    const data = { ...parsed };
+    if (data.logoData) {
+      try { const { default: sharp } = await import("sharp"); const bytes = Buffer.from(data.logoData.split(",")[1], "base64"), image=sharp(bytes,{limitInputPixels:16000000}); if(!["png","jpeg"].includes((await image.metadata()).format ?? ""))throw new Error(); const png = await image.resize({ width: 400, height: 400, fit: "inside", withoutEnlargement: true }).png().toBuffer(); if (png.length > 256000) throw new Error(); data.logoData = `data:image/png;base64,${png.toString("base64")}`; } catch { throw new AppError("لوگوی معتبر PNG یا JPEG با اندازه مناسب انتخاب کنید."); }
+    }
     if (id && !await tx.customer.findUnique({ where: { id } })) throw new AppError("مشتری پیدا نشد.", 404);
     return id ? tx.customer.update({ where: { id }, data }) : tx.customer.create({ data: { ...data, createdById: actorId } });
   });
@@ -98,8 +101,16 @@ export async function publishBom(tx: Prisma.TransactionClient, actorId: string |
     if (source?.productModelId !== product.id) throw new AppError("نسخه مبدأ متعلق به این محصول نیست.");
   }
   if (data.customerId && !await tx.customer.count({ where: { id: data.customerId, active: true } })) throw new AppError("مشتری فعال را انتخاب کنید.");
+  const rows = await resolveBomRows(tx, data.rows);
+  const { expectedLatestVersion: _, rows: __, ...metadata } = data;
+  const hash = contentHash({ ...metadata, rows });
+  const created = await tx.bomVersion.create({ data: { ...metadata, version: (latest?.version ?? 0) + 1, rows: rows as unknown as Prisma.InputJsonValue, contentHash: hash, createdById: actorId } });
+  await audit(tx, actorId, "BOM_PUBLISHED", "BomVersion", created.id, undefined, { productModelId: product.id, version: created.version, derivedFromId: data.derivedFromId, reason: data.reason });
+  return created;
+}
+export async function resolveBomRows(tx: Prisma.TransactionClient, input: z.output<typeof bomSchema>["rows"]) {
   const rows: BomSnapshotRow[] = [];
-  for (const row of data.rows) {
+  for (const row of input) {
     const category = await tx.partCategory.findUnique({ where: { id: row.categoryId } });
     if (!category?.active) throw new AppError("دسته غیرفعال یا نامعتبر در LOM وجود دارد.");
     const part = row.partModelId ? await tx.partModel.findUnique({ where: { id: row.partModelId } }) : null;
@@ -114,11 +125,7 @@ export async function publishBom(tx: Prisma.TransactionClient, actorId: string |
     }
     rows.push({ ...row, alternativeIds: alternatives.map(a => a.id), categoryName: category.name, serialPolicy: category.serialPolicy, requiresTest: category.requiresTest, partNumber: part?.partNumber ?? "", partName: part?.name ?? "", alternatives });
   }
-  const { expectedLatestVersion: _, rows: __, ...metadata } = data;
-  const hash = contentHash({ ...metadata, rows });
-  const created = await tx.bomVersion.create({ data: { ...metadata, version: (latest?.version ?? 0) + 1, rows: rows as unknown as Prisma.InputJsonValue, contentHash: hash, createdById: actorId } });
-  await audit(tx, actorId, "BOM_PUBLISHED", "BomVersion", created.id, undefined, { productModelId: product.id, version: created.version, derivedFromId: data.derivedFromId, reason: data.reason });
-  return created;
+  return rows;
 }
 
 export async function saveBom(input: unknown) { return catalogMutation((tx, actorId) => publishBom(tx, actorId, input)); }

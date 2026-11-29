@@ -1,5 +1,6 @@
 "use client";
 import { Children, cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from "react";
+import { SearchSelect } from "@/components/search-select";
 import { Input } from "@/components/ui/input";
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   const generatedId = useId();
@@ -7,4 +8,4 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   const id = control?.props.id ?? generatedId;
   return <div className="grid gap-2 text-sm"><label htmlFor={id}>{label}</label>{Children.map(children, child => isValidElement(child) && control && child.type === control.type ? cloneElement(child as ReactElement<{ id?: string }>, { id }) : child)}</div>;
 }
-export function Select({ label, value, onChange, children }: { label: string; value: string; onChange: (value: string) => void; children: ReactNode }) { const id = useId(); return <div className="grid gap-2 text-sm"><label htmlFor={id}>{label}</label><select id={id} className="min-h-11 w-full rounded-xl border border-border bg-card px-3" value={value} onChange={e => onChange(e.target.value)}>{children}</select></div>; }
+export function Select({ label, value, onChange, children, searchable = false, disabled = false }: { searchable?: boolean; disabled?:boolean; label: string; value: string; onChange: (value: string) => void; children: ReactNode }) { const id = useId(); if(searchable || label.startsWith("فیلتر") || label==="مشتری جدید") return <SearchSelect disabled={disabled} tolerance={label.includes("مشتری")?3:0} label={label} value={value} onChange={onChange} options={Children.toArray(children).filter(isValidElement).map(c=>{const p=(c as ReactElement<{value?:string;children:ReactNode}>).props;return {value:String(p.value ?? p.children ?? ""),label:Children.toArray(p.children).join("")};})}/>; return <div className="grid gap-2 text-sm"><label htmlFor={id}>{label}</label><select disabled={disabled} id={id} className="min-h-11 w-full rounded-xl border border-border bg-card px-3" value={value} onChange={e => onChange(e.target.value)}>{children}</select></div>; }

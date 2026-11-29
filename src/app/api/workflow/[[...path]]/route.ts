@@ -2,6 +2,8 @@ import { api, AppError, assertSameOrigin, jsonBody } from "@/lib/http";
 import { requireActor } from "@/modules/auth/service";
 import { act, applyTemplate, dashboard, publishTemplate, templateOptions, unitWorkflow } from "@/modules/workflow/service";
 import { downloadFile, uploadFile } from "@/modules/workflow/files";
+import { productionReport, exportReport } from "@/modules/workflow/report-service";
+import { reportPdf } from "@/modules/workflow/report-pdf";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ path?: string[] }> };
@@ -11,6 +13,9 @@ export async function GET(request: Request, context: Context) { return api(async
   if (p.length === 2 && p[0] === "files") return downloadFile(p[1]);
   if (p.join("/") === "templates") return Response.json(await templateOptions());
   if (p.join("/") === "dashboard") return Response.json(await dashboard());
+  if (p.join("/") === "reports") return Response.json(await productionReport(new URL(request.url).searchParams));
+  if (p.join("/") === "reports/export") return exportReport(new URL(request.url).searchParams);
+  if (p.join("/") === "reports/pdf") return reportPdf(new URL(request.url).searchParams);
   throw new AppError("مسیر پیدا نشد.", 404);
 }); }
 export async function POST(request: Request, context: Context) { return api(async () => {

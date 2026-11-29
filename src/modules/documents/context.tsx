@@ -10,6 +10,13 @@ import type { contextDocuments, documentList } from "./service";
 import { UploadDocument, VersionActions, VersionInfo } from "./components";
 type Data = JsonDates<Awaited<ReturnType<typeof contextDocuments>>>;
 type Link = Data["links"][number];
+// DOC: retain access to uploaded evidence without the version-management controls.
+export function DeviceAttachments({id}:{id:string}){
+  const [data,setData]=useState<Data|null>(null),[error,setError]=useState("");
+  useEffect(()=>{let live=true;void requestJson(`/api/documents/units/${id}`).then(r=>{if(live)setData(r);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[id]);
+  const links=data?.links.filter(l=>!l.removal)??[];
+  return <section className="panel space-y-3 p-5"><h2 className="font-bold">فایل‌های دستگاه</h2>{error&&<p role="alert" className="text-danger">{error}</p>}{!data&&!error&&<p>در حال دریافت فایل‌ها…</p>}{data&&!links.length&&<p className="text-sm text-muted-foreground">فایلی ثبت نشده است.</p>}{links.map(l=><div key={l.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-border py-3"><span className="break-all text-sm">{l.version.title} · {l.version.name}</span><VersionActions version={l.version}/></div>)}</section>;
+}
 function VersionReplacement({ link, busy, canCommit, commit }: { link: Link; busy: boolean; canCommit: boolean; commit: (id: string) => Promise<void> }) {
   const [version, setVersion] = useState("");
   return <div className="space-y-3"><Select label={`نسخه متصل ${link.version.title}`} value={version} onChange={setVersion}><option value="">انتخاب نسخه برای جایگزینی</option>{link.version.document.versions.filter(v => v.id !== link.versionId).map(v => <option key={v.id} value={v.id}>نسخه {persianDigits(v.version)} · {v.title}</option>)}</Select><Button variant="outline" disabled={busy || !canCommit || !version} onClick={() => void commit(version).then(() => setVersion(""))}>تأیید تغییر نسخه متصل</Button></div>;

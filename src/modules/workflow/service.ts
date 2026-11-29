@@ -1,10 +1,10 @@
-import { assertChecklistComplete, beginChecklist, sealChecklist } from "@/modules/checklists/core";
+import { assertChecklistComplete, beginChecklist, sealChecklist, completeSubmittedChecklist } from "@/modules/checklists/core";
 import { assertDocumentEvidence, beginDocuments, evidenceCount, sealDocuments } from "@/modules/documents/core";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { AppError } from "@/lib/http";
-import type { Prisma, ProductionUnit, WorkflowStep } from "@/generated/prisma/client";
+import { Prisma, type ProductionUnit, type WorkflowStep } from "@/generated/prisma/client";
 import { requireActor } from "@/modules/auth/service";
 import { productionMutation, recordEvent } from "@/modules/production/service";
 import { createWorkflow } from "./provision";
@@ -61,7 +61,9 @@ async function requirements(tx: Tx, step: WorkflowStep, unit: ProductionUnit, de
 }
 export async function act(id: string, input: unknown) {
   const data = actionSchema.parse(input), permission = ["APPROVE", "REJECT"].includes(data.action) ? "workflow.approve" : ["SKIP", "RESET"].includes(data.action) ? "workflow.control" : "workflow.execute";
-  return productionMutation(permission, async (tx, actorId) => {
+  return productionMutation(permission, (tx, actorId) => actInTransaction(tx, actorId, id, data));
+}
+export async function actInTransaction(tx: Tx, actorId: string, id: string, data: z.output<typeof actionSchema>) {
     const actor = await workflowActor(tx, actorId), { step, unit, run, definition: def } = await stepRecord(tx, id, data.expectedRevision, data.expectedUnitRevision);
     check(() => assertTransition(step.status, data.action));
     const review = ["APPROVE", "REJECT"].includes(data.action);
@@ -71,10 +73,27 @@ export async function act(id: string, input: unknown) {
       if (data.action !== "START" && step.performedById !== actorId) throw new AppError("فقط انجام‌دهنده تلاش جاری می‌تواند آن را ویرایش کند.", 403);
     }
     if (data.action === "SKIP" && ["ORDER", "PARTS", "FINAL"].includes(step.key)) throw new AppError("این مرحله اصلی قابل غیرضروری کردن نیست.");
-    if (["START", "SUBMIT", "APPROVE"].includes(data.action) && !dependenciesReady(def, run.steps)) throw new AppError("پیش‌نیازهای این مرحله هنوز تأیید نشده‌اند.");
+    if (["START", "SUBMIT", "APPROVE", "COMPLETE"].includes(data.action) && !dependenciesReady(def, run.steps)) throw new AppError("پیش‌نیازهای این مرحله هنوز تأیید نشده‌اند.");
     if (step.key === "HW_INSTALL" && data.action === "START") {
       if (!await tx.productionOrderFile.count({ where: { orderId: unit.orderId } })) throw new AppError("پیش از شروع مونتاژ، فرم سفارش را بارگذاری کنید.");
       await tx.productionUnit.update({ where: { id: unit.id }, data: { status: "IN_PRODUCTION", ...(unit.productionStartedAt ? {} : { productionStartedAt: new Date() }) } });
+    }
+    if (data.action === "COMPLETE") {
+      if(step.status === "IN_PROGRESS") {
+        await requirements(tx,step,unit,{...def,notesRequired:false},data);
+        const submitted = await tx.workflowStep.update({where:{id},data:{revision:{increment:1},status:"PENDING_APPROVAL",submittedAt:new Date(),notes:data.notes,atpExecutor:data.atpExecutor,atpConfirmed:data.atpConfirmed,evidence:await evidence(tx,unit)}});
+        await sealDocuments(tx,submitted,actorId); await sealChecklist(tx,submitted,unit.id,actorId,false,true);
+      } else {
+        await requirements(tx,step,unit,{...def,notesRequired:false},step); await assertDocumentEvidence(tx,step);
+        if(step.evidence !== await evidence(tx,unit)) throw new AppError("اطلاعات دستگاه تغییر کرده است؛ مدیر باید مرحله را برای اصلاح بازگرداند.",409);
+      }
+      if(step.key === "FINAL") {
+        if(run.steps.some(s=>s.key!=="FINAL" && ((s.definition as unknown as StepDefinition).required && !completed(s.status) || ["IN_PROGRESS","PENDING_APPROVAL","FAILED"].includes(s.status)))) throw new AppError("مراحل الزامی و کارهای باز را کامل کنید.");
+        await tx.productionUnit.update({where:{id:unit.id},data:{status:"WAREHOUSE"}});
+      }
+      const done = await tx.workflowStep.update({where:{id},data:{revision:{increment:1},status:"APPROVED",completionMode:"DIRECT",approvedById:null,endedAt:new Date()}});
+      if(step.status==="PENDING_APPROVAL")await completeSubmittedChecklist(tx,done,actorId);
+      await workflowEvent(tx,actorId,step,unit,"COMPLETE",data.reason,done); await bumpWorkflow(tx,unit);return {id,revision:done.revision};
     }
     const now = new Date(); let update: Prisma.WorkflowStepUncheckedUpdateInput = { revision: { increment: 1 } };
     if (data.action === "START") update = { ...update, status: "IN_PROGRESS", attempt: { increment: 1 }, performedById: actorId, approvedById: null, startedAt: now, submittedAt: null, endedAt: null, notes: "", atpExecutor: "", atpConfirmed: false, evidence: null };
@@ -97,7 +116,6 @@ export async function act(id: string, input: unknown) {
     if (data.action === "SUBMIT") await sealDocuments(tx, after, actorId);
     if (["SUBMIT", "APPROVE"].includes(data.action)) await sealChecklist(tx, after, unit.id, actorId, data.action === "APPROVE");
     await workflowEvent(tx, actorId, step, unit, data.action, data.reason, after); await bumpWorkflow(tx, unit); return { id, revision: after.revision };
-  });
 }
 export async function unitWorkflow(id: string) {
   const actor = await requireActor(); z.string().uuid().parse(id); const db = getDb();
@@ -144,10 +162,18 @@ export async function dashboard() {
   const units = await db.productionUnit.findMany({ where: { status: { in: ["WAITING", "IN_PRODUCTION", "RETURNED"] } }, include: { customer: { select: { name: true } }, order: { select: { number: true, priority: true } }, workflows: { orderBy: { cycle: "desc" }, take: 1, include: { steps: { orderBy: { position: "asc" } } } } }, orderBy: { createdAt: "asc" } });
   const tasks = units.flatMap(u => { const steps = u.workflows[0]?.steps ?? []; return steps.flatMap(s => {
     const def = s.definition as unknown as StepDefinition;
-    const execute = actor.permissions.includes("workflow.execute") && canRole(actor.roleCodes, def.executorRoles) && dependenciesReady(def, steps) && (["NOT_STARTED", "FAILED"].includes(s.status) || s.status === "IN_PROGRESS" && s.performedById === actor.id);
-    const approve = actor.permissions.includes("workflow.approve") && canRole(actor.roleCodes, def.approverRoles) && s.status === "PENDING_APPROVAL" && !!s.performedById && s.performedById !== actor.id;
-    return execute || approve ? [{ id: s.id, unitId: u.id, identifier: u.identifier, customer: u.customer?.name ?? "بدون مشتری", order: u.order.number, priority: u.order.priority, title: def.title, status: s.status, action: approve ? "بررسی و تأیید" : s.status === "IN_PROGRESS" ? "ادامه اجرا" : "شروع مرحله", progress: Math.round(steps.filter(s => completed(s.status)).length / steps.length * 100) }] : [];
+    const execute = actor.permissions.includes("workflow.execute") && canRole(actor.roleCodes, def.executorRoles) && dependenciesReady(def, steps) && (["NOT_STARTED", "FAILED"].includes(s.status) || ["IN_PROGRESS","PENDING_APPROVAL"].includes(s.status) && s.performedById === actor.id);
+    return execute ? [{ id: s.id, unitId: u.id, identifier: u.identifier, customer: u.customer?.name ?? "بدون مشتری", order: u.order.number, priority: u.order.priority, title: s.key==="PARTS"?"دریافت قطعات از انبار و ثبت سریال":def.title, status: s.status, action: s.status === "PENDING_APPROVAL" ? "تکمیل مرحله" : s.status === "IN_PROGRESS" ? "ادامه اجرا" : "شروع مرحله", progress: Math.round(steps.filter(s => completed(s.status)).length / steps.length * 100) }] : [];
   }); });
   const inProduction = await db.productionUnit.count({ where: { status: "IN_PRODUCTION" } }), warehouse = await db.productionUnit.count({ where: { status: "WAREHOUSE" } });
-  return { totalTasks: tasks.length, tasks: tasks.slice(0, 100), inProduction, warehouse, pendingApproval: units.reduce((n, u) => n + (u.workflows[0]?.steps.filter(s => s.status === "PENDING_APPROVAL").length ?? 0), 0), canConfigure: actor.permissions.includes("workflow.configure") };
+  const [totals, produced, models, customerCount] = await db.$transaction([
+    db.$queryRaw<{productModelId:string;status:string;count:number}[]>(Prisma.sql`SELECT "productModelId",status,count(*)::float8 count FROM "ProductionUnit" GROUP BY "productModelId",status`),
+    db.$queryRaw<{productModelId:string;count:number}[]>(Prisma.sql`SELECT u."productModelId",count(*)::float8 count FROM "ProductionUnit" u WHERE u.status IN ('WAREHOUSE','DELIVERED') OR EXISTS(SELECT 1 FROM "WorkflowRun" r JOIN "WorkflowStep" s ON s."runId"=r.id WHERE r."unitId"=u.id AND s.key='FINAL' AND s.status='APPROVED') GROUP BY u."productModelId"`),
+    db.productModel.findMany({orderBy:[{family:"asc"},{partNumber:"asc"}],select:{id:true,name:true,partNumber:true,family:true}}),db.customer.count()]);
+  const modelStats = models.map(m=>({...m,registered:totals.filter(t=>t.productModelId===m.id).reduce((n,t)=>n+t.count,0),produced:produced.find(t=>t.productModelId===m.id)?.count ?? 0,inProgress:totals.filter(t=>t.productModelId===m.id && ["WAITING","IN_PRODUCTION","PAUSED","RETURNED"].includes(t.status)).reduce((n,t)=>n+t.count,0)}));
+  const [recentDevices,recentParts] = await db.$transaction([
+    db.$queryRaw<{id:string;identifier:string;family:string;model:string;customer:string|null;completedAt:Date}[]>(Prisma.sql`SELECT u.id,u.identifier,p.family,p."partNumber" model,c.name customer,COALESCE(f.finished,u."deliveredAt",u."updatedAt") "completedAt" FROM "ProductionUnit" u JOIN "ProductModel" p ON p.id=u."productModelId" LEFT JOIN "Customer" c ON c.id=u."customerId" LEFT JOIN LATERAL (SELECT max(s."endedAt") finished FROM "WorkflowRun" r JOIN "WorkflowStep" s ON s."runId"=r.id WHERE r."unitId"=u.id AND s.key='FINAL' AND s.status='APPROVED') f ON true WHERE f.finished IS NOT NULL OR u.status IN ('WAREHOUSE','DELIVERED') ORDER BY "completedAt" DESC,u.id LIMIT 5`),
+    db.testedPart.findMany({take:5,orderBy:[{createdAt:"desc"},{id:"asc"}],select:{id:true,serial:true,result:true,testedAt:true,partModel:{select:{name:true,partNumber:true}}}})
+  ]);
+  return { recentDevices,recentParts,totalDevices:totals.reduce((n,t)=>n+t.count,0),producedDevices:produced.reduce((n,t)=>n+t.count,0),customerCount,modelStats,totalTasks: tasks.length, tasks: tasks.slice(0, 100), inProduction, warehouse, pendingApproval: units.reduce((n, u) => n + (u.workflows[0]?.steps.filter(s => s.status === "PENDING_APPROVAL").length ?? 0), 0), canConfigure: actor.permissions.includes("workflow.configure") };
 }

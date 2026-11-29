@@ -1,0 +1,53 @@
+"use client";
+import { Toast } from "@/components/toast";
+import { useEffect, useRef, useState } from "react";
+import { Camera, Check, Pencil, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { requestJson } from "@/modules/auth/client";
+import { persianDigits } from "@/lib/date";
+import { normalizeSerial, serialSchema } from "@/modules/tested-parts/policy";
+import { canRole, completed, dependenciesReady, type StepDefinition } from "@/modules/workflow/policy";
+import type { WorkflowData } from "@/modules/workflow/types";
+import { CameraScanner } from "./camera-scanner";
+import { modelAllowed } from "./policy";
+import type { AssemblyData, Match } from "./types";
+
+type Draft = { serial?: string; model?: string; selected?: boolean };
+export function SerialRegistration({unitId,onChanged}:{unitId:string;onChanged?:()=>Promise<void>}) {
+  const [data,setData]=useState<AssemblyData|null>(null),[flow,setFlow]=useState<WorkflowData|null>(null),[drafts,setDrafts]=useState<Record<string,Draft>>({}),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[checked,setChecked]=useState<{key:string;matches:Match[];failed?:boolean}|null>(null),[camera,setCamera]=useState<string|null>(null);
+  const [editing,setEditing]=useState<{id:string;serial:string}|null>(null);
+  const refs=useRef<Record<string,HTMLInputElement|null>>({});
+  async function load(){const [parts,workflow]=await Promise.all([requestJson(`/api/assembly/units/${unitId}`),requestJson(`/api/workflow/units/${unitId}`)]);setData(parts);setFlow(workflow);}
+  useEffect(()=>{void load().catch(e=>setError(e.message));},[unitId]);
+  const step=flow?.runs[0]?.steps.find(s=>s.key==="PARTS"), definition=step?.definition as unknown as StepDefinition|undefined, done=!!step&&completed(step.status);
+  const rows=(data?.plan.rows??[]).flatMap((row,ri)=>Array.from({length:row.quantity},(_,slot)=>{
+    const key=`${row.key}:${slot}`,existing=data!.components.find(c=>!c.removedAt&&c.rowKey===row.key&&c.slot===slot), models=data!.models.filter(m=>modelAllowed(row,m)&&(!row.partModelId||m.id===row.partModelId||row.variable));
+    const draft=drafts[key]??{}, serial=normalizeSerial(draft.serial??""), model=draft.model??models.find(m=>m.id===row.partModelId)?.id??(models.length===1?models[0].id:""), selected=!row.optional||!!draft.selected||!!serial;
+    return {row,ri,slot,key,existing,models,serial,model,selected,draft};
+  }));
+  const entries=rows.filter(r=>!r.existing&&r.selected&&r.model&&(r.row.serialPolicy!=="REQUIRED"||r.serial)).map(r=>({rowKey:r.row.key,slot:r.slot,partModelId:r.model,serial:r.row.serialPolicy==="NONE"?"":r.serial}));
+  const key=JSON.stringify(entries);
+  useEffect(()=>{let live=true;setChecked(null);if(!entries.length||entries.length>500)return;const timer=setTimeout(()=>{void requestJson(`/api/assembly/units/${unitId}/check`,"POST",{entries:JSON.parse(key)}).then(r=>{if(live)setChecked({key,matches:r.matches});}).catch(()=>{if(live)setChecked({key,matches:[],failed:true});});},250);return()=>{live=false;clearTimeout(timer);};},[key,unitId]);
+  const matches=checked?.key===key?checked.matches:[], checking=entries.length>0&&checked?.key!==key;
+  const issues:string[]=[];
+  if(!data||!flow||!step||!definition)issues.push("اطلاعات مرحله هنوز در دسترس نیست.");
+  else if(!done){
+    if(!data.canManage||!flow.canExecute||!canRole(flow.roleCodes,definition.executorRoles))issues.push("مجوز ثبت این مرحله را ندارید.");
+    if(!dependenciesReady(definition,flow.runs[0].steps))issues.push("ابتدا مرحله دریافت سفارش تولید را تکمیل کنید.");
+    if(data.unit.partsLockedAt||["PAUSED","CANCELLED","WAREHOUSE","DELIVERED"].includes(data.unit.status))issues.push("ثبت قطعات در وضعیت فعلی دستگاه مجاز نیست.");
+    if(!["NOT_STARTED","FAILED","IN_PROGRESS"].includes(step.status)||step.status==="IN_PROGRESS"&&step.performedById!==flow.actorId)issues.push("مرحله در اختیار شما نیست یا نیاز به بررسی مدیر دارد.");
+    if(data.plan.version!==0||data.changes.some(c=>c.status==="PENDING"))issues.push("LOM این دستگاه دارای تغییر یا درخواست باز است؛ از عملیات دستگاه بررسی کنید.");
+  }
+  const missing=rows.filter(r=>!r.existing&&r.selected&&(!r.model||r.row.serialPolicy==="REQUIRED"&&!r.serial));
+  if(missing.length)issues.push(`${persianDigits(missing.length)} جایگاه هنوز مدل یا سریال الزامی ندارد.`);
+  if(entries.some(e=>e.serial&&!serialSchema.safeParse(e.serial).success))issues.push("قالب سریال یکی از قطعات معتبر نیست.");
+  if(new Set(entries.filter(e=>e.serial).map(e=>e.serial)).size!==entries.filter(e=>e.serial).length)issues.push("سریال تکراری وجود دارد.");
+  if(entries.length>500)issues.push("حداکثر ۵۰۰ قطعه در یک ثبت مجاز است؛ برای ثبت این LOM با مدیر هماهنگ کنید.");
+  if(matches.some(m=>m.level==="ERROR"))issues.push("خطاهای مشخص‌شده کنار سریال‌ها را اصلاح کنید.");
+  if(checking&&entries.length<=500)issues.push("در حال بررسی سریال‌ها…");
+  const update=(id:string,change:Draft)=>setDrafts(prev=>({...prev,[id]:{...prev[id],...change}}));
+  const canCorrect=!!data?.canManage&&!data.unit.partsLockedAt&&!["PAUSED","CANCELLED","WAREHOUSE","DELIVERED"].includes(data.unit.status);
+  async function correct(componentId:string,partModelId:string){if(!editing||!data)return;setBusy(true);setError("");setNotice("");try{await requestJson(`/api/assembly/components/${componentId}`,"POST",{expectedRevision:data.unit.revision,action:"CORRECT",partModelId,serial:serialSchema.parse(editing.serial),reasonCode:"SCAN_CORRECTION",reason:"اصلاح سریال ثبت‌شده",disposition:"REMOVED"});setEditing(null);await load();await onChanged?.();setNotice("سریال قطعه اصلاح شد.");}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+  return <section className="panel min-w-0 space-y-4 p-5"><h2 className="font-bold text-lg">ثبت سریال قطعات</h2><p className="text-sm text-muted-foreground">فهرست قطعات LOM دستگاه؛ قطعات بدون سریال با ثبت نهایی تأیید می‌شوند.</p>{error&&<p role="alert" className="text-danger">{error}</p>}{notice&&<Toast message={notice}/>}{data&&<form onSubmit={async e=>{e.preventDefault();if(issues.length||busy||done)return;setBusy(true);setError("");try{await requestJson(`/api/assembly/units/${unitId}/install`,"POST",{expectedRevision:data.unit.revision,entries,completeStage:true});setDrafts({});await load();await onChanged?.();setNotice("قطعات ثبت شدند و مرحله دریافت قطعات تکمیل شد.");}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}><fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0 space-y-4"><div className="overflow-x-auto"><table className="w-full text-right text-sm"><thead><tr>{["قطعه / جایگاه","مدل قطعه","شماره سریال","وضعیت"].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{rows.filter(r=>!done||r.existing).map((r,i)=>{const match=matches[entries.findIndex(e=>e.rowKey===r.row.key&&e.slot===r.slot)];return <tr key={r.key} className="border-t border-border"><td className="p-3">{r.row.categoryName}<p className="text-xs">{persianDigits(r.slot+1)} · {r.row.optional?"اختیاری":"الزامی"}</p>{r.row.optional&&!r.existing&&<label className="flex gap-2 items-center"><input type="checkbox" checked={r.selected} onChange={e=>update(r.key,{selected:e.target.checked,serial:e.target.checked?r.draft.serial:""})}/>انتخاب</label>}</td><td className="p-3 min-w-36" dir="ltr">{r.existing?(r.existing.snapshot as {partNumber:string}).partNumber:r.row.partModelId&&!r.row.variable?r.row.partNumber:<select aria-label={`مدل ردیف ${r.ri+1} جایگاه ${r.slot+1}`} value={r.model} onChange={e=>update(r.key,{model:e.target.value})} className="w-full rounded-xl border border-border min-h-11"><option value="">انتخاب مدل</option>{r.models.map(m=><option key={m.id} value={m.id}>{m.partNumber}</option>)}</select>}</td><td className="p-3 min-w-56">{r.existing?r.existing.physicalPart?<div className="flex items-center gap-2">{editing?.id===r.existing.id?<><Input dir="ltr" aria-label="سریال اصلاح‌شده" value={editing.serial} onChange={e=>setEditing({id:r.existing!.id,serial:e.target.value})}/><Button type="button" variant="outline" aria-label="ذخیره سریال اصلاح‌شده" disabled={!serialSchema.safeParse(editing.serial).success||normalizeSerial(editing.serial)===r.existing.physicalPart.serial} onClick={()=>void correct(r.existing!.id,r.existing!.partModelId)}><Check size={16}/></Button><Button type="button" variant="ghost" aria-label="انصراف" onClick={()=>setEditing(null)}><X size={16}/></Button></>:<><a className="text-primary underline" dir="ltr" href={`/serials?serial=${encodeURIComponent(r.existing.physicalPart.serial)}`}>{r.existing.physicalPart.serial}</a>{canCorrect&&<Button type="button" variant="ghost" aria-label={`ویرایش سریال ${r.existing.physicalPart.serial}`} onClick={()=>setEditing({id:r.existing!.id,serial:r.existing!.physicalPart!.serial})}><Pencil size={16}/></Button>}</>}</div>:"بدون سریال":r.row.serialPolicy==="NONE"?"بدون سریال":<div className="flex gap-2"><Input ref={el=>{refs.current[r.key]=el;}} aria-label={`سریال ردیف ${r.ri+1} جایگاه ${r.slot+1}`} dir="ltr" autoComplete="off" value={r.draft.serial??""} onChange={e=>update(r.key,{serial:e.target.value,selected:true})} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();const next=rows.slice(i+1).find(x=>!x.existing&&x.row.serialPolicy!=="NONE");if(next)refs.current[next.key]?.focus();}}}/><Button type="button" variant="outline" aria-label="اسکن سریال" onClick={()=>setCamera(r.key)}><Camera size={16}/></Button></div>}</td><td className="p-3 text-xs min-w-32">{r.existing?<span className="text-success inline-flex gap-1"><Check size={15}/>ثبت‌شده</span>:match?.message?<span className={match.level==="ERROR"?"text-danger":match.level==="WARNING"?"text-warning":"text-success"}>{match.level==="OK"?"✓ ":""}{match.message}</span>:missing.includes(r)?<span className="text-warning">مدل یا سریال لازم است</span>:r.selected?"آماده ثبت":"اختیاری"}</td></tr>})}</tbody></table></div>{!done&&<><div aria-live="polite" className="text-sm space-y-1 text-warning">{issues.map(issue=><p key={issue}>{issue}</p>)}{checked?.failed&&<p>بررسی لحظه‌ای در دسترس نیست؛ هنگام ثبت بررسی نهایی انجام می‌شود.</p>}</div><Button type="submit" disabled={busy||issues.length>0}>ثبت قطعات</Button></>}{done&&<p className="text-success text-sm">مرحله ثبت قطعات تکمیل شده است.</p>}</fieldset></form>}{done&&<Button asChild><a href={`/units/${unitId}?tab=steps#next-stage`}>مرحله بعد</a></Button>}{camera&&<CameraScanner onScan={serial=>{update(camera,{serial:normalizeSerial(serial),selected:true});setCamera(null);}} onClose={()=>setCamera(null)}/>}</section>;
+}

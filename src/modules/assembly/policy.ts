@@ -10,7 +10,8 @@ export const dispositionNames: Record<string, string> = { REMOVED: "خارج‌�
 export const replacementReasons = ["FAILURE", "UPGRADE", "CUSTOMER_REQUEST", "SCAN_CORRECTION", "OTHER"] as const;
 export const reasonNames: Record<string, string> = { FAILURE: "خرابی", UPGRADE: "ارتقا", CUSTOMER_REQUEST: "درخواست مشتری", SCAN_CORRECTION: "اصلاح اسکن", OTHER: "سایر" };
 export const entrySchema = z.object({ rowKey, slot: z.number().int().min(0).max(9999), partModelId: z.string().uuid(), serial: z.union([z.literal(""), serialSchema]).default("") });
-export const installSchema = z.object({ expectedRevision: revision, entries: z.array(entrySchema).min(1).max(500), reason: z.string().trim().min(3).max(3000).default("ثبت اولیه قطعات دستگاه") }).superRefine((value, context) => {
+export const installSchema = z.object({ expectedRevision: revision, entries: z.array(entrySchema).max(500), completeStage: z.boolean().default(false), reason: z.string().trim().min(3).max(3000).default("ثبت اولیه قطعات دستگاه") }).superRefine((value, context) => {
+  if (!value.entries.length && !value.completeStage) context.addIssue({code:"custom",path:["entries"],message:"حداقل یک قطعه انتخاب کنید."});
   const slots = new Set<string>(), serials = new Set<string>();
   value.entries.forEach((e, i) => { const key = `${e.rowKey}:${e.slot}`; if (slots.has(key) || e.serial && serials.has(e.serial)) context.addIssue({ code: "custom", path: ["entries", i], message: "سریال یا جایگاه در همین ثبت تکراری است." }); slots.add(key); if (e.serial) serials.add(e.serial); });
 });

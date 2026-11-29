@@ -12,7 +12,7 @@ export type Sections = z.output<typeof sectionsSchema>;
 export type Item = Sections[number]["items"][number];
 export const templateSchema = z.object({ code: z.string().regex(/^[A-Z][A-Z0-9_]{1,39}$/), scopeKey: z.string().regex(/^(DEFAULT|FAMILY:(SAB-HB|SAB-DT|SAB-AF|SAB-VR|SANGold|Enclosure|WipeClone)|MODEL:[0-9a-f-]{36})$/), expectedLatestVersion: z.number().int().min(0), title: z.string().trim().min(2).max(200), isSample: z.boolean().default(false), reason: z.string().trim().min(3).max(3000), sections: sectionsSchema });
 export const referenceSchema = z.object({ partModelId: z.string().uuid(), expectedLatestVersion: z.number().int().min(0), reason: z.string().trim().min(3).max(3000), values: z.array(z.object({ key: z.string().regex(/^[A-Z][A-Z0-9_]{0,49}$/), label: z.string().trim().min(1).max(100), value: z.string().trim().min(1).max(500) })).min(1).max(50) }).refine(v => new Set(v.values.map(r => r.key)).size === v.values.length, "کلید مرجع تکراری است.");
-export const answerSchema = z.object({ itemId: id, state: z.enum(["PENDING", "DONE", "NA"]), value: z.string().trim().max(2000).default(""), note: z.string().trim().max(3000).default("") });
+export const answerSchema = z.object({ itemId: id, state: z.enum(["PENDING", "DONE", "FAILED", "NA"]), value: z.string().trim().max(2000).default(""), note: z.string().trim().max(3000).default("") });
 export type Answer = z.output<typeof answerSchema> & { updatedAt?: string; updatedById?: string | null; updatedByName?: string; automatic?: boolean };
 export type Facts = { productModelId: string; family: string; chassisBrand: string; controllerModels: string[]; partModelIds: string[] };
 export function applicability(item: Item, facts: Facts): "APPLIES" | "NA" | "UNKNOWN" {
@@ -30,11 +30,12 @@ export function assertAnswers(sections: Sections, facts: Facts, answers: Answer[
     if (!item || item.kind === "NOTE" || keys.has(a.itemId)) throw new Error("آیتم ناشناخته یا تکراری در پاسخ‌ها وجود دارد."); keys.add(a.itemId);
     if (applicability(item, facts) === "NA") { if (a.state !== "NA") throw new Error("آیتم خودکار نامرتبط قابل تغییر نیست."); continue; }
     if (a.state === "NA" && (!item.allowNa || a.note.trim().length < 3)) throw new Error("برای N/A باید اجازه قالب و دلیل حداقل سه‌حرفی وجود داشته باشد.");
-    if (a.state === "DONE" && item.kind === "VALUE") {
+    if (a.state === "DONE" && item.kind === "VALUE" && (complete || a.value.trim())) {
       if (!a.value.trim()) throw new Error("مقدار آیتم تکمیل‌شده را وارد کنید.");
       if (item.valueType === "IP" && !z.ipv4().safeParse(a.value).success && !z.ipv6().safeParse(a.value).success) throw new Error("نشانی IP معتبر وارد کنید.");
       if (item.valueType === "NUMBER" && !Number.isFinite(Number(a.value))) throw new Error("مقدار عددی معتبر وارد کنید.");
     }
   }
-  if (complete && items.some(i => i.required && i.kind !== "NOTE" && !answers.some(a => a.itemId === i.id && (a.state === "DONE" || a.state === "NA")))) throw new Error("تمام آیتم‌های الزامی باید تکمیل یا با دلیل معتبر N/A شوند.");
+  if (complete && answers.some(a => a.state === "FAILED")) throw new Error("آیتم مردود باید پیش از تکمیل اصلاح شود.");
+  if (complete && items.some(i => i.kind !== "NOTE" && applicability(i, facts) !== "NA" && !answers.some(a => a.itemId === i.id && a.state === "DONE"))) throw new Error("تمام آیتم‌های مرتبط چک‌لیست باید انجام شده باشند.");
 }

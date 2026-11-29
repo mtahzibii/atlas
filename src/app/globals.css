@@ -1,7 +1,25 @@
 @import "tailwindcss";
 @import "@fontsource-variable/vazirmatn";
+/* Match native buttons and link-buttons, including the Excel export control. */
+button,[data-ui-button="true"]{font-size:13px}
 /* NFR-01/02/04: local font, shared design tokens, tablet controls. */
 :root{--background:#f3f6fa;--foreground:#182b42;--card:#fff;--primary:#087f83;--primary-foreground:#fff;--muted:#eaf0f5;--muted-foreground:#52657a;--border:#dce5ed;--sidebar:#10263d;--success:#146747;--warning:#85500a;--danger:#b52b36;--ring:#087f83;--radius:.875rem}
 .dark{--background:#0b1928;--foreground:#ecf2f9;--card:#14293e;--muted:#22384c;--muted-foreground:#b6c7d8;--border:#395065;--primary:#46b9bb;--primary-foreground:#0b1928}
 @theme inline{--color-background:var(--background);--color-foreground:var(--foreground);--color-card:var(--card);--color-primary:var(--primary);--color-primary-foreground:var(--primary-foreground);--color-muted:var(--muted);--color-muted-foreground:var(--muted-foreground);--color-border:var(--border);--color-sidebar:var(--sidebar);--color-success:var(--success);--color-warning:var(--warning);--color-danger:var(--danger);--font-sans:"Vazirmatn Variable",sans-serif}
-*{box-sizing:border-box}body{margin:0;background:var(--background);color:var(--foreground);font-family:var(--font-sans)}button,input{font:inherit}button,a{-webkit-tap-highlight-color:transparent}button{cursor:pointer}:focus-visible{outline:3px solid var(--ring);outline-offset:3px}.latin{direction:ltr;unicode-bidi:isolate;font-family:ui-monospace,monospace;letter-spacing:.025em}.panel{border:1px solid var(--border);border-radius:var(--radius);background:var(--card)}.eyebrow{color:var(--muted-foreground);font-size:.8rem}.skip-link{position:fixed;top:-80px;right:20px;z-index:100;padding:12px;background:white;color:#10263d}.skip-link:focus{top:10px}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}body{margin:0;background:var(--background);color:var(--foreground);font-family:var(--font-sans)}button,input{font-family:inherit}button,a{-webkit-tap-highlight-color:transparent}button{cursor:pointer}:focus-visible{outline:1px solid var(--ring);outline-offset:2px}.latin{direction:ltr;unicode-bidi:isolate;font-family:ui-monospace,monospace;letter-spacing:.025em}.panel{border:1px solid var(--border);border-radius:var(--radius);background:var(--card)}.eyebrow{color:var(--muted-foreground);font-size:.8rem}.skip-link{position:fixed;top:-80px;right:20px;z-index:100;padding:12px;background:white;color:#10263d}.skip-link:focus{top:10px}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* Print the selected report without the application chrome. */
+@media print{aside,header:has(+main),main>div:first-child:has(button[aria-label="بازگشت به صفحه قبل"]){display:none!important}main{margin:0!important;max-width:none!important;padding:0!important}body{background:white;color:#182b42}.panel{break-inside:avoid;box-shadow:none}thead{display:table-header-group}button,[data-ui-button="true"]{display:none!important}}
+@layer base { tbody tr:nth-child(even) { @apply bg-muted/35; } }
+@keyframes toast-life { 0% { opacity: 0; transform: translateY(12px); } 5%, 95% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(12px); } }
+.login-brand{background:radial-gradient(ellipse at 50% 45%,#183f50 0%,#10263d 58%,#0a192b 100%)}
+.login-brand-grid{background-image:linear-gradient(#51a39918 1px,transparent 1px),linear-gradient(90deg,#51a39918 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(ellipse,black 5%,transparent 76%)}
+.login-brand-glow{background:radial-gradient(ellipse at 35% 42%,#51a39935,transparent 58%);animation:login-glow 5s ease-in-out 1 both}
+.login-brand-name{font-family:var(--font-sans);background:linear-gradient(145deg,#f4fffd 15%,#96e0d2 62%,#51a399 100%);background-clip:text;color:transparent;filter:drop-shadow(0 10px 28px #51a39935)}
+.login-brand-letter{display:inline-block;animation:login-letter .85s cubic-bezier(.2,.75,.25,1) both}
+.login-brand-caption{animation:login-caption .9s .55s ease-out both}
+.login-brand-orbit{animation:login-orbit 5s linear 1 both}
+.login-brand-orbit-reverse{animation-direction:reverse}
+@keyframes login-letter{from{opacity:0;transform:translateY(24px) scale(.92);filter:blur(7px)}to{opacity:1;transform:translateY(0) scale(1);filter:blur(0)}}
+@keyframes login-caption{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes login-orbit{from{transform:rotate(-45deg)}to{transform:rotate(105deg)}}
+@keyframes login-glow{0%{opacity:.55;transform:scale(.92)}50%{opacity:1;transform:scale(1.04)}100%{opacity:.8;transform:scale(1)}}

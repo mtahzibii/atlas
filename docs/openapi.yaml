@@ -1,13 +1,28 @@
 openapi: 3.1.0
 info:
   title: HPDS Atlas Internal API
-  version: 0.8.0
+  version: 0.8.4
   description: NFR-15 internal cookie-authenticated API. No external API-key access in phase one.
 servers:
   - url: /
 security:
   - sessionCookie: []
 paths:
+  /api/workflow/reports:
+    get:
+      description: RPT-01/02 aggregate production report; optional Jalali from and to (yyyy/MM/dd).
+      responses:
+        '200': { description: Aggregate report rows }
+  /api/workflow/reports/export:
+    get:
+      description: RPT-03 Excel export of the aggregate report with the same date filters.
+      responses:
+        '200': { description: Excel workbook }
+  /api/workflow/reports/pdf:
+    get:
+      description: RPT-03 RTL PDF with Persian font. kind summary, orders, units or parts; same filters as Excel.
+      responses:
+        '200': { description: PDF document }
   /api/health:
     get:
       security: []
@@ -230,6 +245,7 @@ paths:
   /api/catalog/customers:
     post:
       summary: Create customers; requires catalog.manage
+      description: name, abbreviation, description, address, activity, website (http/https), optional PNG/JPEG logoData (data URL, max 256 KB). Customer code is system assigned; supplied code is ignored.
       requestBody: { $ref: '#/components/requestBodies/JsonObject' }
       responses:
         '201': { description: Record created and audited }
@@ -374,7 +390,7 @@ paths:
         '200': { description: Production catalog and effective permission flags }
   /api/production/preview:
     post:
-      description: production.manage; proposes identifiers without consuming them. See M4-API.md for draft schema.
+      description: production.manage; proposes identifiers without consuming them. Customer ID must already exist. Optional existingOrderId/expectedOrderRevision append devices; line customRows customize model/quantity. See RELEASE-0.8.1.md.
       requestBody: { $ref: '#/components/requestBodies/JsonObject' }
       responses:
         '200': { description: Full order review with generatedAt, customer metadata, product lines and immutable LOM rows, proposed identifiers and gap warnings }
@@ -450,7 +466,7 @@ paths:
     parameters:
       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
     post:
-      description: production.manage; raw binary body and URI-encoded X-File-Name header.
+      description: production.manage; raw binary body and URI-encoded X-File-Name header. A current ORDER-stage performer may instead use workflow.execute with X-Workflow-Step-Id, X-Step-Revision and X-Unit-Revision, checked before and after streaming.
       requestBody:
         required: true
         content:
@@ -513,7 +529,7 @@ paths:
     parameters:
       - { $ref: '#/components/parameters/Id' }
     post:
-      description: parts.manage; expectedRevision, entries (rowKey, slot, partModelId, serial), optional reason. Maximum 500; all-or-nothing.
+      description: parts.manage; expectedRevision, entries (rowKey, slot, partModelId, serial), optional reason. Maximum 500; all-or-nothing. Optional completeStage also requires workflow.execute and atomically completes the PARTS stage once all mandatory LOM slots are filled.
       requestBody: { $ref: '#/components/requestBodies/JsonObject' }
       responses:
         '201': { description: Installed count and missing-test warning count }
@@ -592,7 +608,7 @@ paths:
     parameters:
       - { $ref: '#/components/parameters/Id' }
     post:
-      description: expectedRevision, expectedUnitRevision, action, reason, notes, atpExecutor, atpConfirmed. Execute/approve/control permission and configured role enforced. Self-review forbidden. Final approval atomically places unit in warehouse.
+      description: expectedRevision, expectedUnitRevision, action, reason, notes, atpExecutor, atpConfirmed. Execute/approve/control permission and configured role enforced. COMPLETE directly finishes the current performer attempt without a second approver (completionMode DIRECT); legacy SUBMIT/APPROVE preserve independent review. Final completion atomically places unit in warehouse.
       requestBody: { $ref: '#/components/requestBodies/JsonObject' }
       responses:
         '200': { description: Stage transition and immutable event recorded }

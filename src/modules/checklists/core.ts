@@ -46,16 +46,27 @@ export async function assertChecklistComplete(tx: Tx, step: WorkflowStep, unitId
   try { assertAnswers(sectionsSchema.parse(binding.template.sections), (instance.context as unknown as Context).facts, instance.answers as unknown as Answer[], true); } catch (e) { throw new AppError((e as Error).message); }
   return true;
 }
-export type DocumentContent = { title: string; code: string; templateVersion: number; documentVersion: number; isSample: boolean; attempt: number; context: Context; sections: Sections; answers: Answer[]; performer: { id: string; name: string; at: string }; approver: { id: string; name: string; at: string } | null };
-export async function sealChecklist(tx: Tx, step: WorkflowStep, unitId: string, actorId: string, approved: boolean) {
+export type DocumentContent = { completionMode?: "DIRECT"; title: string; code: string; templateVersion: number; documentVersion: number; isSample: boolean; attempt: number; context: Context; sections: Sections; answers: Answer[]; performer: { id: string; name: string; at: string }; approver: { id: string; name: string; at: string } | null };
+export async function sealChecklist(tx: Tx, step: WorkflowStep, unitId: string, actorId: string, approved: boolean, direct = false) {
   const binding = await tx.checklistBinding.findUnique({ where: { stepId: step.id }, include: { template: true } }); if (!binding) return;
   const instance = await tx.checklistInstance.findUniqueOrThrow({ where: { bindingId_attempt: { bindingId: binding.id, attempt: step.attempt } } });
   const performer = await tx.user.findUniqueOrThrow({ where: { id: step.performedById! }, select: { id: true, displayName: true } });
   const actor = await tx.user.findUniqueOrThrow({ where: { id: actorId }, select: { id: true, displayName: true } }); const now = new Date();
   const submitted = approved ? await tx.checklistDocument.findFirstOrThrow({ where: { instanceId: instance.id, version: 1 } }) : null;
-  const content: DocumentContent = approved ? { ...(submitted!.content as unknown as DocumentContent), documentVersion: 2, approver: { id: actor.id, name: actor.displayName, at: now.toISOString() } } : { title: binding.template.title, code: binding.template.code, templateVersion: binding.template.version, documentVersion: 1, isSample: binding.template.isSample, attempt: step.attempt, context: instance.context as unknown as Context, sections: sectionsSchema.parse(binding.template.sections), answers: instance.answers as unknown as Answer[], performer: { id: performer.id, name: performer.displayName, at: now.toISOString() }, approver: null };
+  const content: DocumentContent = approved ? { ...(submitted!.content as unknown as DocumentContent), documentVersion: 2, approver: { id: actor.id, name: actor.displayName, at: now.toISOString() } } : { ...(direct?{completionMode:"DIRECT" as const}:{}), title: binding.template.title, code: binding.template.code, templateVersion: binding.template.version, documentVersion: 1, isSample: binding.template.isSample, attempt: step.attempt, context: instance.context as unknown as Context, sections: sectionsSchema.parse(binding.template.sections), answers: instance.answers as unknown as Answer[], performer: { id: performer.id, name: performer.displayName, at: now.toISOString() }, approver: null };
   await tx.checklistInstance.update({ where: { id: instance.id }, data: { revision: { increment: 1 }, ...(approved ? { approvedAt: now, approvedById: actorId } : { submittedAt: now, submittedById: actorId }) } });
   const document = await tx.checklistDocument.create({ data: { instanceId: instance.id, version: content.documentVersion, content: json(content), sha256: digest(content), createdById: actorId } });
   await tx.checklistEvent.create({ data: { instanceId: instance.id, action: approved ? "APPROVED" : "SUBMITTED", reason: approved ? "تأیید مستقل چک‌لیست همراه مرحله" : "ثبت سند نسخه‌دار چک‌لیست همراه ارسال مرحله", before: json({ revision: instance.revision }), after: json({ documentId: document.id, version: document.version, sha256: document.sha256 }), createdById: actorId } });
+}
+
+// A pre-existing submitted PDF stays immutable. Directly completing that attempt
+// adds a new performer-completed version without inventing a second signature.
+export async function completeSubmittedChecklist(tx: Tx, step: WorkflowStep, actorId: string) {
+  const binding=await tx.checklistBinding.findUnique({where:{stepId:step.id}});if(!binding)return;
+  const instance=await tx.checklistInstance.findUniqueOrThrow({where:{bindingId_attempt:{bindingId:binding.id,attempt:step.attempt}}});
+  const original=await tx.checklistDocument.findFirstOrThrow({where:{instanceId:instance.id,version:1}});
+  const content:DocumentContent={...(original.content as unknown as DocumentContent),documentVersion:2,completionMode:"DIRECT",approver:null};
+  const document=await tx.checklistDocument.create({data:{instanceId:instance.id,version:2,content:json(content),sha256:digest(content),createdById:actorId}});
+  await tx.checklistEvent.create({data:{instanceId:instance.id,action:"COMPLETED",reason:"تکمیل مستقیم تلاش ارسال‌شده توسط انجام‌دهنده",before:json({documentId:original.id,sha256:original.sha256}),after:json({documentId:document.id,version:2,sha256:document.sha256}),createdById:actorId}});
 }
 

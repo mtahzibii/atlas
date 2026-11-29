@@ -98,7 +98,7 @@ export async function changePart(id: string, input: unknown) {
     return after;
   });
 }
-const includePart = { partModel: { include: { category: true } }, batch: { select: { id: true, code: true } }, createdBy: { select: { id: true, displayName: true } } } satisfies Prisma.TestedPartInclude;
+const includePart = { installedUnit: { select: { orderId: true, customer: { select: { name: true } } } }, partModel: { include: { category: true } }, batch: { select: { id: true, code: true } }, createdBy: { select: { id: true, displayName: true } } } satisfies Prisma.TestedPartInclude;
 export function testedWhere(input: unknown) {
   const filters = listSchema.parse(input);
   const where: Prisma.TestedPartWhereInput = {

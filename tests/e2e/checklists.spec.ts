@@ -52,9 +52,12 @@ test("@db M7: checklist saves race, context refresh and old attempt protection",
 test("@db M7 UI: electronic fields, dirty form protection, submission and signed print version", async ({ page, playwright, baseURL }, testInfo) => {
   await login(page.request); const reviewer = await playwright.request.newContext({ baseURL }); try {
     await login(reviewer, "manager", process.env.SEED_DEMO_PASSWORD!); const p = await prepare(page.request, reviewer); await page.goto(`/units/${p.id}?tab=steps`); const card = page.locator(`#stage-${p.step.id}`);
-    await expect(card.getByRole("heading", { name: /چک‌لیست آزمایش M7/ })).toBeVisible(); await card.getByLabel("تکمیل بررسی نصب قطعات", { exact: true }).check(); await card.getByLabel("تکمیل بررسی آدرس شبکه", { exact: true }).check(); await card.getByLabel("IP بررسی‌شده", { exact: true }).fill("192.0.2.10");
-    await expect(card.getByRole("button", { name: "ارسال برای تأیید", exact: true })).toBeDisabled(); await card.getByRole("button", { name: "ذخیره چک‌لیست", exact: true }).click(); await expect(card.getByRole("button", { name: "ارسال برای تأیید", exact: true })).toBeEnabled(); await card.getByRole("button", { name: "ارسال برای تأیید", exact: true }).click();
-    await expect(card.getByRole("link", { name: "چاپ A4", exact: true })).toBeVisible(); await act(reviewer, p.id, "HW_INSTALL", "APPROVE"); await page.getByRole("button", { name: "تازه کردن مراحل", exact: true }).click(); await expect(card.getByText("سند ۲ · تأییدشده", { exact: true })).toBeVisible();
+    await card.locator("summary").first().click(); await expect(card.getByRole("heading", { name: /چک‌لیست آزمایش M7/ })).toBeVisible(); await card.getByLabel("تکمیل بررسی نصب قطعات", { exact: true }).check(); await card.getByLabel("تکمیل بررسی آدرس شبکه", { exact: true }).check(); await card.getByLabel("IP بررسی‌شده", { exact: true }).fill("192.0.2.10");
+    await expect(card.getByRole("button", { name: "ثبت و تکمیل مرحله", exact: true })).toBeDisabled(); await card.getByRole("button", { name: "ذخیره چک‌لیست", exact: true }).click(); await expect(card.getByRole("button", { name: "ثبت و تکمیل مرحله", exact: true })).toBeEnabled(); await card.getByRole("button", { name: "ثبت و تکمیل مرحله", exact: true }).click();
+    await expect(card.getByRole("link", { name: "چاپ", exact: true })).toBeVisible(); await expect(card.getByText("سند ۱ · ثبت‌شده توسط انجام‌دهنده", { exact: true })).toBeVisible();
+    const completed = await p.checklist(), savedDocument = completed.binding.instances[0].documents[0];
+    expect(savedDocument.content).toMatchObject({ completionMode: "DIRECT", approver: null });
+    expect((await wf(page.request, p.id)).runs[0].steps.find((s: { id: string }) => s.id === p.step.id)).toMatchObject({ status: "APPROVED", completionMode: "DIRECT", approvedById: null });
     await page.screenshot({ path: testInfo.outputPath("m7-checklist.png"), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally { await reviewer.dispose(); }
 });

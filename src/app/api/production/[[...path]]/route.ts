@@ -2,6 +2,7 @@ import { api, AppError, assertSameOrigin, jsonBody } from "@/lib/http";
 import { requireActor } from "@/modules/auth/service";
 import { advanceCounter, createOrder, editOrder, editUnit, getIdentifierSettings, listProduction, orderAction, orderDetail, previewOrder, productionOptions, productionBom, saveIdentifierSettings, savePurpose, unitAction, unitDetail } from "@/modules/production/service";
 import { downloadOrderFile, uploadOrderFile } from "@/modules/production/files";
+import { exportProduction } from "@/modules/production/export";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ path?: string[] }> };
@@ -9,6 +10,7 @@ export async function GET(request: Request, context: Context) { return api(async
   await requireActor(); const route = (await context.params).path ?? [], key = route.join("/");
   if (key === "options") return Response.json(await productionOptions());
   if (key === "identifier-settings") return Response.json(await getIdentifierSettings());
+  if (route.length === 2 && route[1] === "export" && ["orders","units"].includes(route[0])) return exportProduction(route[0] as "orders"|"units",Object.fromEntries([...new URL(request.url).searchParams].filter(([,v])=>v)));
   if (route.length === 1 && ["orders", "units"].includes(route[0])) return Response.json(await listProduction(route[0] as "orders" | "units", Object.fromEntries([...new URL(request.url).searchParams].filter(([, v]) => v))));
   if (route.length === 2 && route[0] === "orders") return Response.json(await orderDetail(route[1]));
   if (route.length === 2 && route[0] === "units") return Response.json(await unitDetail(route[1]));

@@ -25,7 +25,12 @@ test("@db M5 PART-01..05: real scanner UI, test warning, anonymous counts and se
   await login(page.request, "manager", process.env.SEED_DEMO_PASSWORD!); const f = await assemblyFixture(page.request), id = f.units[0].id;
   const serial = `M5-SCAN-${f.tag}`;
   await post(page.request, "/api/tested-parts/batches", { partModelId: f.part.id, testedAt: currentJalaliDate(), parts: [{ serial, result: "PASS" }] });
+  const unit=await (await page.request.get(`/api/production/units/${id}`)).json();
+  expect((await page.request.post(`/api/production/orders/${unit.orderId}/files`,{headers:{"content-type":"application/octet-stream","x-file-name":"order.pdf"},data:Buffer.from("%PDF-1.7\nOrder\n")})).status()).toBe(201);
+  for(const action of ["START","COMPLETE"]){const flow=await (await page.request.get(`/api/workflow/units/${id}`)).json(),step=flow.runs[0].steps.find((s:{key:string})=>s.key==="ORDER");await post(page.request,`/api/workflow/steps/${step.id}`,{action,expectedRevision:step.revision,expectedUnitRevision:flow.unit.revision,reason:"تکمیل سفارش تست"},200);}
   await page.goto(`/units/${id}`); await page.getByRole("button", { name: "قطعات", exact: true }).click();
+  await expect(page.getByRole("button",{name:"ثبت قطعات",exact:true})).toBeDisabled();
+  await expect(page.getByText(/جایگاه هنوز مدل یا سریال الزامی ندارد/)).toBeVisible();
   await page.getByLabel("سریال ردیف 1 جایگاه 1", { exact: true }).fill(serial); await page.getByLabel("سریال ردیف 1 جایگاه 1", { exact: true }).press("Enter");
   await expect(page.getByLabel("سریال ردیف 1 جایگاه 2", { exact: true })).toBeFocused();
   await expect(page.getByText("✓ سابقه تست تأییدشده دارد.", { exact: true })).toBeVisible();
@@ -33,9 +38,10 @@ test("@db M5 PART-01..05: real scanner UI, test warning, anonymous counts and se
   await expect(page.getByText("سریال در همین ثبت تکراری است.", { exact: true })).toBeVisible();
   await page.getByLabel("سریال ردیف 1 جایگاه 2", { exact: true }).fill(`UNTESTED-${f.tag}`);
   await expect(page.getByText(/سابقه تست ثبت نشده است؛/)).toBeVisible();
-  await page.getByLabel(/^دریافت بدون سریال/).check();
-  await page.getByRole("button", { name: "ثبت قطعات دستگاه", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "بدون سابقه تست نصب شد" })).toBeVisible();
+  await page.getByRole("button", { name: "ثبت قطعات", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "مرحله دریافت قطعات تکمیل شد" })).toBeVisible();
+  await expect(page.getByRole("heading",{name:"قطعات نصب‌شده",exact:true})).toHaveCount(0);
+  const workflow=await (await page.request.get(`/api/workflow/units/${id}`)).json();expect(workflow.runs[0].steps.find((s:{key:string})=>s.key==="PARTS").status).toBe("APPROVED");
   const saved = await parts(page.request, id); expect(saved.complete).toBe(true); expect(saved.components).toHaveLength(4); expect(saved.components.filter((c: { physicalPartId: string | null }) => !c.physicalPartId)).toHaveLength(2);
   await page.getByRole("link", { name: serial, exact: true }).click(); await expect(page.getByRole("heading", { name: "سوابق نصب و تعویض", exact: true })).toBeVisible(); await expect(page.getByText("قبول", { exact: false })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("m5-serial-history.png"), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
