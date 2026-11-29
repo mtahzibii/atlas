@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { jalaliInput, latinDigits } from "../../lib/date";
 export const statuses = ["FREE", "INSTALLED", "REMOVED", "DEFECTIVE", "QUARANTINE"] as const;
-export const statusNames: Record<string, string> = { FREE: "آزاد (تست‌شده)", INSTALLED: "نصب‌شده در دستگاه", REMOVED: "خارج‌شده", DEFECTIVE: "معیوب", QUARANTINE: "قرنطینه" };
+export const statusNames: Record<string, string> = { FREE: "تست شده (آزاد)", INSTALLED: "نصب‌شده در دستگاه", REMOVED: "خارج‌شده", DEFECTIVE: "معیوب", QUARANTINE: "قرنطینه" };
 export const normalizeSerial = (value: string) => latinDigits(value.normalize("NFKC")).trim().toUpperCase();
 export function currentJalaliDate(now = new Date()) { const parts = new Intl.DateTimeFormat("fa-IR", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now); return ["year", "month", "day"].map(k => parts.find(p => p.type === k)!.value).join("/"); }
 export const serialSchema = z.string().max(256).transform(normalizeSerial).pipe(z.string().min(1, "سریال را وارد کنید.").max(128, "سریال بیش از حد طولانی است.").regex(/^[\x21-\x7e]+$/, "سریال باید لاتین، بدون فاصله و نویسه کنترلی باشد."));

@@ -18,7 +18,7 @@ try{for(const [name,device] of [['desktop',devices['Desktop Chrome']],['tablet',
   const flow={runs:[{steps:[{key:'ORDER',status:'APPROVED'},stage]}],canExecute:true,actorId:'admin',roleCodes:['ADMIN']};
   let saved=0, corrected=0;
   await page.route('**/*',async route=>{const p=new URL(route.request().url()).pathname;
-    if(p==='/api/assembly/units/unit')return route.fulfill({json:parts});
+    if(p==='/api/assembly/units/unit'){await new Promise(resolve=>setTimeout(resolve,400));return route.fulfill({json:parts});}
     if(p==='/api/workflow/units/unit')return route.fulfill({json:flow});
     if(p.endsWith('/check'))return route.fulfill({json:{matches:route.request().postDataJSON().entries.map(()=>({level:'OK',message:'معتبر'}))}});
     if(p.endsWith('/install')){const data=route.request().postDataJSON();expect(data.completeStage).toBe(true);expect(data.entries.map(e=>e.serial)).toEqual(['RAM-001','RAM-002']);saved++;stage.status='APPROVED';parts.components=data.entries.map((e,i)=>({...e,id:'component-'+i,snapshot:{partNumber:'RAM-X'},physicalPart:{serial:e.serial}}));return route.fulfill({json:{id:'unit'}});}
@@ -26,8 +26,8 @@ try{for(const [name,device] of [['desktop',devices['Desktop Chrome']],['tablet',
     return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body><div id="root"></div></body></html>`});
   });
   try{await page.goto('http://atlas.test');await page.addScriptTag({path:bundle});
-    const submit=page.getByRole('button',{name:'ثبت قطعات',exact:true});
-    await expect(submit).toBeDisabled();await expect(page.getByRole('table')).toHaveCount(1);await expect(page.getByText('RAM-X',{exact:true})).toHaveCount(2);
+    await expect(page.getByRole('status')).toContainText('در حال دریافت قطعات دستگاه');const submit=page.getByRole('button',{name:'ثبت قطعات',exact:true});
+    await expect(submit).toBeDisabled();await expect(page.getByRole('table')).toHaveCount(1);await expect(page.getByText('RAM-X',{exact:true})).toHaveCount(2);await expect(page.getByText('RAM-1',{exact:true})).toBeVisible();await expect(page.getByText('RAM-2',{exact:true})).toBeVisible();
     const inputs=page.getByRole('textbox');await inputs.nth(0).fill('RAM-001');await inputs.nth(1).fill('RAM-001');await expect(submit).toBeDisabled();
     await inputs.nth(1).fill('RAM-002');await expect(submit).toBeEnabled();
     const sizing=await page.locator('[data-ui-button]').evaluateAll(elements=>elements.map(el=>[getComputedStyle(el).fontSize,getComputedStyle(el).height]));expect(sizing[0][0]).toBe('13px');expect(sizing[1]).toEqual(sizing[0]);

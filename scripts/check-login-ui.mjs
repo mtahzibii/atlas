@@ -26,6 +26,13 @@ try {
     await page.goto('http://atlas.test/login'); await page.addScriptTag({path:bundle});
     const form = page.getByRole('region',{name:'ورود به فضای کاری'}), brand = page.getByRole('region',{name:'HPDS ATLAS — سامانه مدیریت فرآیند تولید'});
     await expect(form).toBeVisible(); await expect(brand).toBeVisible(); await expect(brand.getByText('HPDS ATLAS',{exact:true})).toBeVisible(); await expect(brand.getByText('سامانه مدیریت فرآیند تولید',{exact:true})).toBeVisible(); await expect(brand.getByText('شرکت پردازش و ذخیره سازی سریع داده (HPDS)',{exact:true})).toBeVisible();
+    await expect(brand.locator('.login-brand-orbit').first()).toHaveCSS('animation-name','none');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await expect(brand.locator('.login-brand-letter')).toHaveCSS('animation-duration','1.8s');
+    await expect(brand.locator('.login-brand-orbit').first()).toHaveCSS('animation-iteration-count','infinite');
+    await expect(brand.locator('.login-brand-orbit-reverse')).toHaveCSS('animation-direction','reverse');
+    await expect(brand.locator('.login-brand-glow')).toHaveCSS('animation-iteration-count','infinite');
+    await page.emulateMedia({reducedMotion:'reduce'});
     await expect(page.getByRole('button',{name:'ورود به سامانه'})).toBeVisible();
     const a=await form.boundingBox(),b=await brand.boundingBox();
     if (name === 'desktop') { expect(a.x).toBeGreaterThan(b.x); expect(Math.abs(a.y-b.y)).toBeLessThan(1); } else { expect(b.y).toBeLessThan(a.y); }

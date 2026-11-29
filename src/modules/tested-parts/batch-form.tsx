@@ -1,4 +1,5 @@
 "use client";
+import { LoadingState } from "@/components/ui/loading-state";
 import { DatePicker } from "@/components/date-picker";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,6 @@ export function BatchForm({ options, onSaved, onCancel }: { options: Options; on
     <Field label="توضیحات"><textarea rows={3} className="min-h-24 rounded-xl border border-border bg-card p-3" value={notes} onChange={e => setNotes(e.target.value)}/></Field>
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-danger">{error}</p>}
     {checkFailed && <p role="alert" className="text-sm text-warning">بررسی لحظه‌ای سریال‌ها در دسترس نیست؛ هنگام ثبت دوباره سمت سرور بررسی می‌شوند.</p>}
-    <div className="flex flex-wrap items-center gap-3"><Button type="submit" disabled={busy || checking || !modelId || rows.some(r => !r.serial.trim()) || matches.some(m => m.existing || m.repeatedInBatch)}>{busy ? "در حال ثبت و بارگذاری…" : "ثبت نهایی گروه"}</Button><Button type="button" variant="outline" disabled={busy} onClick={onCancel}>انصراف</Button>{checking && <span role="status" className="text-xs text-muted-foreground">در حال بررسی سریال‌ها…</span>}</div>
+    <div className="flex flex-wrap items-center gap-3"><Button type="submit" disabled={busy || checking || !modelId || rows.some(r => !r.serial.trim()) || matches.some(m => m.existing || m.repeatedInBatch)}>{busy ? "در حال ثبت و بارگذاری…" : "ثبت نهایی گروه"}</Button><Button type="button" variant="outline" disabled={busy} onClick={onCancel}>انصراف</Button>{checking && <LoadingState message="در حال بررسی سریال‌ها…" compact/>}</div>
   </fieldset></form>;
 }
