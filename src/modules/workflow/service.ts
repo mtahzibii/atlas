@@ -35,6 +35,7 @@ export async function workflowEvent(tx: Tx, actorId: string, step: WorkflowStep,
 export async function bumpWorkflow(tx: Tx, unit: ProductionUnit) {
   await tx.productionUnit.update({ where: { id: unit.id }, data: { revision: { increment: 1 } } });
   await tx.productionOrder.update({ where: { id: unit.orderId }, data: { revision: { increment: 1 } } });
+  if (unit.currentOrderId && unit.currentOrderId !== unit.orderId) await tx.productionOrder.update({where:{id:unit.currentOrderId},data:{revision:{increment:1}}});
 }
 async function partsReady(tx: Tx, unit: ProductionUnit) {
   const bom = await tx.bomVersion.findUniqueOrThrow({ where: { id: unit.bomVersionId } });

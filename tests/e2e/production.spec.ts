@@ -19,6 +19,26 @@ async function fixture(request: APIRequestContext, tag: string) {
 async function create(request: APIRequestContext, draft: unknown) { const preview = await post(request, "/api/production/preview", draft, 200); return post(request, "/api/production/orders", { order: draft, expectedIdentifiers: preview.units.map((u: { identifier: string }) => u.identifier), confirmIdentifiers: true, acknowledgeGaps: preview.hasGap }); }
 async function action(request: APIRequestContext, kind: "orders" | "units", id: string, name: string, extra = {}) { const row = await (await request.get(`/api/production/${kind}/${id}`)).json(); return post(request, `/api/production/${kind}/${id}/actions`, { expectedRevision: row.revision, action: name, reason: "عملیات تست M4", ...extra }, 200); }
 
+test("@db transfer and allocation preserve original order and allow empty orders", async ({request}) => {
+  await login(request,"manager",process.env.SEED_DEMO_PASSWORD!);
+  const f=await fixture(request,randomUUID().slice(0,8).toUpperCase());
+  const draft={purposeId:f.purpose.id,lines:[{productModelId:f.dpe.id,bomVersionId:f.dpeBom.id}]};
+  const original=await create(request,{...draft,customerId:f.customerA.id});
+  const target=await create(request,{...draft,customerId:f.customerB.id});
+  const id=original.units[0].id;
+  await action(request,"units",id,"TRANSFER",{customerId:f.customerB.id,targetOrderId:target.id});
+  expect((await (await request.get("/api/production/orders/"+original.id)).json()).units).toHaveLength(0);
+  expect((await (await request.get("/api/production/orders/"+target.id)).json()).units).toHaveLength(2);
+  await action(request,"units",id,"ALLOCATE",{purposeId:f.preproduction.id});
+  const unit=await (await request.get("/api/production/units/"+id)).json();
+  expect(unit.orderId).toBe(original.id);
+  expect(unit.currentOrderId).toBeNull();
+  expect(unit.customerId).toBeNull();
+  expect(unit.identifier).toBe(original.units[0].identifier);
+  expect(unit.events.map((e:{action:string})=>e.action)).toEqual(expect.arrayContaining(["TRANSFER","ALLOCATE"]));
+  expect((await (await request.get("/api/production/orders/"+target.id)).json()).units).toHaveLength(1);
+});
+
 test("@db M4: read access and production manager/operator permissions", async ({ request }) => {
   for (const route of ["options", "orders", "units", `boms/${randomUUID()}`]) expect((await request.get(`/api/production/${route}`)).status()).toBe(401);
   await login(request, "software", process.env.SEED_DEMO_PASSWORD!);

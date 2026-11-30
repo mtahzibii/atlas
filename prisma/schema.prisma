@@ -328,6 +328,7 @@ model ProductionOrder {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
   lines ProductionOrderLine[]
   units ProductionUnit[]
+  allocatedUnits ProductionUnit[] @relation("CurrentProductionOrder")
   events ProductionEvent[]
   files ProductionOrderFile[]
 }
@@ -355,6 +356,8 @@ model ProductionUnit {
   customerSerial String? @unique
   orderId String
   order ProductionOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  currentOrderId String?
+  currentOrder ProductionOrder? @relation("CurrentProductionOrder", fields: [currentOrderId], references: [id], onDelete: Restrict)
   orderLineId String
   orderLine ProductionOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
   ordinal Int
@@ -397,6 +400,7 @@ model ProductionUnit {
   @@unique([parentId, expansionNumber])
   @@unique([orderLineId, ordinal])
   @@index([customerId, status])
+  @@index([currentOrderId])
 }
 
 model PartIdentity {

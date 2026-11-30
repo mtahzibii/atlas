@@ -36,12 +36,13 @@ async function numbering(tx: Tx) {
 }
 export async function productionOptions() {
   const actor = await requireActor(); const db = getDb();
-  const [purposes, customers, products, boms, parents] = await Promise.all([
+  const [purposes, customers, products, boms, parents, orders] = await Promise.all([
     db.productionPurpose.findMany({ orderBy: { name: "asc" } }), db.customer.findMany({ orderBy: { name: "asc" },select:{id:true,name:true,code:true,abbreviation:true,address:true,activity:true,website:true,description:true,active:true} }),
     db.productModel.findMany({ orderBy: { partNumber: "asc" } }), db.bomVersion.findMany({ select: { id: true, productModelId: true, version: true, customerId: true, orderReference: true }, orderBy: { version: "desc" } }),
     db.productionUnit.findMany({ where: { unitType: "DPE", status: { not: "CANCELLED" } }, select: { id: true, identifier: true, customerId: true, status: true }, orderBy: { createdAt: "desc" } }),
+    db.productionOrder.findMany({ select:{id:true,number:true,customerId:true}, orderBy:{createdAt:"desc"} }),
   ]);
-  return { purposes: purposes.map(p => ({ ...p, requiresCustomer: purposeNeedsCustomer(p) })), customers, products, boms, parents, canManage: actor.permissions.includes("production.manage"), canControl: actor.permissions.includes("production.control"), canConfigure: actor.permissions.includes("settings.manage"), canCatalog: actor.permissions.includes("catalog.manage") };
+  return { orders, purposes: purposes.map(p => ({ ...p, requiresCustomer: purposeNeedsCustomer(p) })), customers, products, boms, parents, canManage: actor.permissions.includes("production.manage"), canControl: actor.permissions.includes("production.control"), canConfigure: actor.permissions.includes("settings.manage"), canCatalog: actor.permissions.includes("catalog.manage") };
 }
 export async function productionBom(id: string) {
   await requireActor(); z.string().uuid().parse(id);
@@ -116,9 +117,9 @@ export async function previewOrder(input: unknown) {
   });
 }
 export async function recordEvent(tx: Tx, actorId: string, unit: { id: string; orderId: string } | null, orderId: string, action: string, reason: string, before: unknown, after: unknown) {
-  return tx.productionEvent.create({ data: { orderId: unit?.orderId ?? orderId, unitId: unit?.id ?? null, action, reason, createdById: actorId, ...(before === undefined ? {} : { before: JSON.parse(JSON.stringify(before)) as Prisma.InputJsonValue }), after: JSON.parse(JSON.stringify(after)) as Prisma.InputJsonValue } });
+  return tx.productionEvent.create({ data: { orderId, unitId: unit?.id ?? null, action, reason, createdById: actorId, ...(before === undefined ? {} : { before: JSON.parse(JSON.stringify(before)) as Prisma.InputJsonValue }), after: JSON.parse(JSON.stringify(after)) as Prisma.InputJsonValue } });
 }
-async function bumpOrders(tx: Tx, ids: string[]) { await tx.productionOrder.updateMany({ where: { id: { in: [...new Set(ids)] } }, data: { revision: { increment: 1 } } }); }
+async function bumpOrders(tx: Tx, ids: (string | null)[]) { await tx.productionOrder.updateMany({ where: { id: { in: [...new Set(ids.filter((id): id is string => !!id))] } }, data: { revision: { increment: 1 } } }); }
 async function nextExpansion(tx: Tx, parentId: string, actorId: string, child: { id: string; identifier: string; orderId: string }, reason: string) {
   const parent = await tx.productionUnit.update({ where: { id: parentId }, data: { expansionCounter: { increment: 1 }, revision: { increment: 1 } } });
   await recordEvent(tx, actorId, parent, parent.orderId, "EXPANSION_LINKED", reason, undefined, { childId: child.id, identifier: child.identifier, expansionNumber: parent.expansionCounter });
@@ -143,7 +144,7 @@ export async function createOrder(input: unknown) {
     }
     for (const p of [...plans.filter(p => p.unitType === "DPE"), ...plans.filter(p => p.unitType === "DAE")]) {
       const expansionNumber = p.parentId ? await nextExpansion(tx, p.parentId, actorId, { id: p.id, identifier: p.identifier, orderId: order.id }, "افزودن DAE از سفارش تولید") : null;
-      const unit = await tx.productionUnit.create({ data: { id: p.id, identifier: p.identifier, identifierYear: numbers.year, identifierSequence: p.sequence, orderId: order.id, orderLineId: lines[p.line].id, ordinal: p.ordinal, productModelId: p.productModelId, bomVersionId: p.bomVersionId, productSnapshot: p.snapshot, unitType: p.unitType, purposeId: data.order.purposeId, customerId: data.order.customerId, customerAssignedAt: data.order.customerId ? new Date() : null, parentId: p.parentId, expansionNumber, createdById: actorId } });
+      const unit = await tx.productionUnit.create({ data: { id: p.id, identifier: p.identifier, identifierYear: numbers.year, identifierSequence: p.sequence, orderId: order.id, currentOrderId: order.id, orderLineId: lines[p.line].id, ordinal: p.ordinal, productModelId: p.productModelId, bomVersionId: p.bomVersionId, productSnapshot: p.snapshot, unitType: p.unitType, purposeId: data.order.purposeId, customerId: data.order.customerId, customerAssignedAt: data.order.customerId ? new Date() : null, parentId: p.parentId, expansionNumber, createdById: actorId } });
       await createWorkflow(tx, unit, actorId);
       await recordEvent(tx, actorId, unit, order.id, "CREATED", "ایجاد از سفارش تولید", undefined, { identifier: unit.identifier, customerId: unit.customerId, bomVersionId: unit.bomVersionId, parentId: unit.parentId });
     }
@@ -153,7 +154,7 @@ export async function createOrder(input: unknown) {
     return { id: order.id, number: order.number, units: plans.map(p => ({ id: p.id, identifier: p.identifier })) };
   });
 }
-const relationUnit = { customer: true, purpose: true, order: { select: { id: true, number: true, files: { select: { id: true, name: true }, orderBy: { version: "desc" }, take: 1 } } }, parent: { select: { id: true, identifier: true, status: true } } } satisfies Prisma.ProductionUnitInclude;
+const relationUnit = { customer: true, purpose: true, currentOrder: { select: { id:true, number:true, files:{select:{id:true,name:true},orderBy:{version:"desc"},take:1} } }, order: { select: { id: true, number: true, files: { select: { id: true, name: true }, orderBy: { version: "desc" }, take: 1 } } }, parent: { select: { id: true, identifier: true, status: true } } } satisfies Prisma.ProductionUnitInclude;
 export async function unitDetail(id: string) {
   await requireActor(); z.string().uuid().parse(id);
   const unit = await getDb().productionUnit.findUnique({ where: { id }, include: { ...relationUnit, bomVersion: true, expansions: { select: { id: true, identifier: true, status: true, expansionNumber: true }, orderBy: { expansionNumber: "asc" } }, events: { include: { createdBy: { select: actorSelect } }, orderBy: { createdAt: "asc" } } } });
@@ -161,22 +162,22 @@ export async function unitDetail(id: string) {
 }
 export async function orderDetail(id: string) {
   await requireActor(); z.string().uuid().parse(id);
-  const order = await getDb().productionOrder.findUnique({ where: { id }, include: { customer: true, purpose: true, createdBy: { select: actorSelect }, lines: { include: { productModel: true, bomVersion: true }, orderBy: { position: "asc" } }, units: { include: relationUnit, orderBy: [{ identifierSequence: "asc" }] }, files: { orderBy: { version: "desc" } }, events: { include: { createdBy: { select: actorSelect }, unit: { select: { identifier: true } } }, orderBy: { createdAt: "asc" } } } });
-  if (!order) throw new AppError("سفارش پیدا نشد.", 404); return { ...order, status: orderStatus(order.units.map(u => u.status)) };
+  const order = await getDb().productionOrder.findUnique({ where: { id }, include: { customer: true, purpose: true, createdBy: { select: actorSelect }, lines: { include: { productModel: true, bomVersion: true }, orderBy: { position: "asc" } }, allocatedUnits: { include: relationUnit, orderBy: [{ identifierSequence: "asc" }] }, files: { orderBy: { version: "desc" } }, events: { include: { createdBy: { select: actorSelect }, unit: { select: { identifier: true } } }, orderBy: { createdAt: "asc" } } } });
+  if (!order) throw new AppError("سفارش پیدا نشد.", 404); return { ...order, units: order.allocatedUnits, status: orderStatus(order.allocatedUnits.map(u => u.status)) };
 }
 const filterSchema = z.object({ q: z.string().trim().max(100).default(""), page: z.coerce.number().int().min(1).max(100000).default(1), customerId: z.string().uuid().optional(), productModelId: z.string().uuid().optional(), purposeId: z.string().uuid().optional(), status: z.string().max(30).optional() });
 export async function listProduction(kind: "orders" | "units", input: unknown, exporting = false) {
   await requireActor(); const f = filterSchema.parse(input); const db = getDb();
   if (kind === "units") {
     if (f.status && !unitStatuses.includes(f.status as typeof unitStatuses[number])) throw new AppError("وضعیت دستگاه معتبر نیست.");
-    const where: Prisma.ProductionUnitWhereInput = { ...(f.q ? { OR: [{ identifier: { contains: f.q, mode: "insensitive" } }, { order: { number: { contains: f.q, mode: "insensitive" } } }] } : {}), ...(f.customerId ? { customerId: f.customerId } : {}), ...(f.productModelId ? { productModelId: f.productModelId } : {}), ...(f.purposeId ? { purposeId: f.purposeId } : {}), ...(f.status ? { status: f.status } : {}) };
+    const where: Prisma.ProductionUnitWhereInput = { ...(f.q ? { OR: [{ identifier: { contains: f.q, mode: "insensitive" } }, { currentOrder: { number: { contains: f.q, mode: "insensitive" } } }] } : {}), ...(f.customerId ? { customerId: f.customerId } : {}), ...(f.productModelId ? { productModelId: f.productModelId } : {}), ...(f.purposeId ? { purposeId: f.purposeId } : {}), ...(f.status ? { status: f.status } : {}) };
     const [total, items] = await db.$transaction([db.productionUnit.count({ where }), db.productionUnit.findMany({ where, include: relationUnit, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: exporting ? 0 : (f.page - 1) * 50, take: exporting ? 10000 : 50 })]); return { items, total, page: f.page };
   }
-  const stateFilters: Record<string, Prisma.ProductionOrderWhereInput> = { CANCELLED: { units: { every: { status: "CANCELLED" }, some: {} } }, COMPLETED: { units: { every: { status: { in: ["CANCELLED", "WAREHOUSE", "DELIVERED"] } }, some: { status: { not: "CANCELLED" } } } }, IN_PRODUCTION: { units: { some: { status: { in: ["IN_PRODUCTION", "RETURNED"] } } } }, PAUSED: { units: { some: { status: "PAUSED" }, none: { status: { in: ["IN_PRODUCTION", "RETURNED"] } } } }, WAITING: { units: { some: { status: "WAITING" }, none: { status: { in: ["IN_PRODUCTION", "RETURNED", "PAUSED"] } } } } };
+  const stateFilters: Record<string, Prisma.ProductionOrderWhereInput> = { CANCELLED: { allocatedUnits: { every: { status: "CANCELLED" }, some: {} } }, COMPLETED: { allocatedUnits: { every: { status: { in: ["CANCELLED", "WAREHOUSE", "DELIVERED"] } }, some: { status: { not: "CANCELLED" } } } }, IN_PRODUCTION: { allocatedUnits: { some: { status: { in: ["IN_PRODUCTION", "RETURNED"] } } } }, PAUSED: { allocatedUnits: { some: { status: "PAUSED" }, none: { status: { in: ["IN_PRODUCTION", "RETURNED"] } } } }, WAITING: { OR: [{ allocatedUnits: { none: {} } }, { allocatedUnits: { some: { status: "WAITING" }, none: { status: { in: ["IN_PRODUCTION", "RETURNED", "PAUSED"] } } } }] } };
   if (f.status && !stateFilters[f.status]) throw new AppError("وضعیت سفارش معتبر نیست.");
-  const where: Prisma.ProductionOrderWhereInput = { ...(f.q ? { OR: [{ number: { contains: f.q, mode: "insensitive" } }, { units: { some: { identifier: { contains: f.q, mode: "insensitive" } } } }] } : {}), ...(f.customerId ? { customerId: f.customerId } : {}), ...(f.purposeId ? { purposeId: f.purposeId } : {}), ...(f.productModelId ? { units: { some: { productModelId: f.productModelId } } } : {}), ...(f.status ? { AND: [stateFilters[f.status]] } : {}) };
-  const [total, rows] = await db.$transaction([db.productionOrder.count({ where }), db.productionOrder.findMany({ where, include: { customer: true, purpose: true, units: { select: { status: true, productSnapshot:true } } }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: exporting ? 0 : (f.page - 1) * 50, take: exporting ? 10000 : 50 })]);
-  return { total, page: f.page, items: rows.map(o => ({ ...o, status: orderStatus(o.units.map(u => u.status)), unitCount: o.units.length, productModels:[...new Set(o.units.map(u=>(u.productSnapshot as {partNumber:string}).partNumber))] })) };
+  const where: Prisma.ProductionOrderWhereInput = { ...(f.q ? { OR: [{ number: { contains: f.q, mode: "insensitive" } }, { allocatedUnits: { some: { identifier: { contains: f.q, mode: "insensitive" } } } }] } : {}), ...(f.customerId ? { customerId: f.customerId } : {}), ...(f.purposeId ? { purposeId: f.purposeId } : {}), ...(f.productModelId ? { allocatedUnits: { some: { productModelId: f.productModelId } } } : {}), ...(f.status ? { AND: [stateFilters[f.status]] } : {}) };
+  const [total, rows] = await db.$transaction([db.productionOrder.count({ where }), db.productionOrder.findMany({ where, include: { customer: true, purpose: true, allocatedUnits: { select: { status: true, productSnapshot:true } } }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: exporting ? 0 : (f.page - 1) * 50, take: exporting ? 10000 : 50 })]);
+  return { total, page: f.page, items: rows.map(o => ({ ...o, units:o.allocatedUnits, status: orderStatus(o.allocatedUnits.map(u => u.status)), unitCount: o.allocatedUnits.length, productModels:[...new Set(o.allocatedUnits.map(u=>(u.productSnapshot as {partNumber:string}).partNumber))] })) };
 }
 export async function editUnit(id: string, input: unknown) {
   z.string().uuid().parse(id); const data = unitEditSchema.parse(input);
@@ -185,16 +186,16 @@ export async function editUnit(id: string, input: unknown) {
     if (unit.revision !== data.expectedRevision) throw new AppError("دستگاه تغییر کرده است؛ اطلاعات را تازه کنید.", 409);
     if (["CANCELLED", "DELIVERED"].includes(unit.status)) throw new AppError("این دستگاه در وضعیت فعلی قابل ویرایش نیست.");
     const after = await tx.productionUnit.update({ where: { id }, data: { ...(data.customerSerial!==undefined?{customerSerial:data.customerSerial||null}:{}), ipmiIp: data.ipmiIp, internalIp: data.internalIp, notes: data.notes, revision: { increment: 1 } } });
-    await recordEvent(tx, actorId, unit, unit.orderId, "METADATA_UPDATED", data.reason, { customerSerial:unit.customerSerial, ipmiIp: unit.ipmiIp, internalIp: unit.internalIp, notes: unit.notes }, { customerSerial:after.customerSerial, ipmiIp: after.ipmiIp, internalIp: after.internalIp, notes: after.notes }); await bumpOrders(tx, [unit.orderId]); return after;
+    await recordEvent(tx, actorId, unit, unit.orderId, "METADATA_UPDATED", data.reason, { customerSerial:unit.customerSerial, ipmiIp: unit.ipmiIp, internalIp: unit.internalIp, notes: unit.notes }, { customerSerial:after.customerSerial, ipmiIp: after.ipmiIp, internalIp: after.internalIp, notes: after.notes }); await bumpOrders(tx, [unit.orderId, unit.currentOrderId]); return after;
   });
 }
 export async function editOrder(id: string, input: unknown) {
   z.string().uuid().parse(id); const data = orderEditSchema.parse(input);
   return productionMutation("production.manage", async (tx, actorId) => {
-    const order = await tx.productionOrder.findUnique({ where: { id }, include: { units: { select: { status: true } } } });
+    const order = await tx.productionOrder.findUnique({ where: { id }, include: { allocatedUnits: { select: { status: true } } } });
     if (!order) throw new AppError("سفارش پیدا نشد.", 404);
     if (order.revision !== data.expectedRevision) throw new AppError("سفارش تغییر کرده است؛ اطلاعات را تازه کنید.", 409);
-    if (["COMPLETED", "CANCELLED"].includes(orderStatus(order.units.map(u => u.status)))) throw new AppError("سفارش نهایی‌شده قابل ویرایش نیست.");
+    if (["COMPLETED", "CANCELLED"].includes(orderStatus(order.allocatedUnits.map(u => u.status)))) throw new AppError("سفارش نهایی‌شده قابل ویرایش نیست.");
     const result = await tx.productionOrder.update({ where: { id }, data: { priority: data.priority, dueAt: data.dueAt || null, notes: data.notes, revision: { increment: 1 } } });
     await recordEvent(tx, actorId, null, id, "ORDER_UPDATED", data.reason, { priority: order.priority, dueAt: order.dueAt, notes: order.notes }, { priority: result.priority, dueAt: result.dueAt, notes: result.notes }); return { id };
   });
@@ -215,8 +216,26 @@ export async function unitAction(id: string, input: unknown) {
   return productionMutation(data.action === "START" ? "production.manage" : "production.control", async (tx, actorId) => {
     const unit = await tx.productionUnit.findUnique({ where: { id } }); if (!unit) throw new AppError("دستگاه پیدا نشد.", 404);
     if (unit.revision !== data.expectedRevision) throw new AppError("دستگاه تغییر کرده است؛ اطلاعات را تازه کنید.", 409);
-    const affectedOrders = [unit.orderId];
-    if (data.action === "ASSIGN") {
+    const affectedOrders = [unit.orderId, unit.currentOrderId];
+    if (data.action === "TRANSFER" || data.action === "ALLOCATE") {
+      if (["CANCELLED","DELIVERED"].includes(unit.status)) throw new AppError("ابتدا وضعیت دستگاه را بررسی کنید.");
+      const destination = data.action === "TRANSFER" && data.targetOrderId ? await tx.productionOrder.findUnique({where:{id:data.targetOrderId},include:{customer:true,purpose:true}}) : null;
+      if (data.action === "TRANSFER" && (!destination || !data.customerId || destination.customerId !== data.customerId || !destination.customer?.active || !destination.purpose.active)) throw new AppError("سفارش معتبر مشتری انتخاب‌شده را مشخص کنید.");
+      const purpose = destination?.purpose ?? (data.purposeId ? await tx.productionPurpose.findUnique({where:{id:data.purposeId}}) : null);
+      if (!purpose?.active || (!destination && !["EXHIBITION","PREPRODUCTION","INTERNAL_USE","CUSTOMER_TEST"].includes(purpose.code))) throw new AppError("هدف تخصیص معتبر را انتخاب کنید.");
+      const allocation = {currentOrderId:destination?.id ?? null,customerId:destination?.customerId ?? null,purposeId:purpose.id};
+      if (destination && destination.id === unit.currentOrderId) throw new AppError("سفارش مقصد با سفارش فعلی یکسان است.");
+      if (unit.unitType === "DAE" && !unit.parentId && (allocation.customerId || purpose.code !== "PREPRODUCTION")) throw new AppError("ابتدا DAE را به دستگاه DPE مناسب متصل کنید.");
+      if (unit.parentId) { const parent = await tx.productionUnit.findUnique({where:{id:unit.parentId}}); if (!parent || parent.currentOrderId !== allocation.currentOrderId || parent.customerId !== allocation.customerId || parent.purposeId !== allocation.purposeId) throw new AppError("تخصیص یا انتقال DAE متصل را از دستگاه DPE انجام دهید."); }
+      const targets = [unit,...await tx.productionUnit.findMany({where:{parentId:unit.id}})];
+      if (targets.some(t=>t.status==="DELIVERED")) throw new AppError("ابتدا بازگشت دستگاه تحویل‌شده را ثبت کنید.");
+      for (const target of targets) {
+        await tx.productionUnit.update({where:{id:target.id},data:{...allocation,customerAssignedAt:allocation.customerId ? new Date() : null,revision:{increment:1}}});
+        const before={currentOrderId:target.currentOrderId,customerId:target.customerId,purposeId:target.purposeId};
+        for (const orderId of new Set([target.orderId,target.currentOrderId,allocation.currentOrderId])) if(orderId) await recordEvent(tx,actorId,orderId===target.orderId?target:null,orderId,data.action,data.reason,before,{...allocation,identifier:target.identifier});
+        affectedOrders.push(target.orderId,target.currentOrderId,allocation.currentOrderId);
+      }
+    } else if (data.action === "ASSIGN") {
       if (["CANCELLED", "DELIVERED"].includes(unit.status)) throw new AppError("برای تغییر مشتری، دستگاه ابتدا باید قابل پردازش باشد.");
       if (!data.customerId || !data.purposeId) throw new AppError("مشتری و هدف تولید جدید را انتخاب کنید.");
       if (!await tx.customer.count({ where: { id: data.customerId, active: true } }) || !await tx.productionPurpose.count({ where: { id: data.purposeId, active: true } })) throw new AppError("مشتری یا هدف تولید فعال نیست.");
@@ -251,12 +270,12 @@ export async function orderAction(id: string, input: unknown) {
   z.string().uuid().parse(id); const data = actionSchema.parse(input);
   if (!["PAUSE", "RESUME", "CANCEL"].includes(data.action)) throw new AppError("عملیات سفارش معتبر نیست.");
   return productionMutation("production.control", async (tx, actorId) => {
-    const order = await tx.productionOrder.findUnique({ where: { id }, include: { units: true } }); if (!order) throw new AppError("سفارش پیدا نشد.", 404);
+    const order = await tx.productionOrder.findUnique({ where: { id }, include: { allocatedUnits: true } }); if (!order) throw new AppError("سفارش پیدا نشد.", 404);
     if (order.revision !== data.expectedRevision) throw new AppError("سفارش تغییر کرده است؛ اطلاعات را تازه کنید.", 409);
-    const targets = order.units.filter(u => data.action === "RESUME" ? u.status === "PAUSED" : data.action === "PAUSE" ? ["WAITING", "IN_PRODUCTION", "RETURNED"].includes(u.status) : u.status !== "CANCELLED");
+    const targets = order.allocatedUnits.filter(u => data.action === "RESUME" ? u.status === "PAUSED" : data.action === "PAUSE" ? ["WAITING", "IN_PRODUCTION", "RETURNED"].includes(u.status) : u.status !== "CANCELLED");
     if (!targets.length) throw new AppError("دستگاهی برای این عملیات وجود ندارد.");
     for (const unit of targets) await stateChange(tx, actorId, unit, data.action, data.reason);
-    await recordEvent(tx, actorId, null, id, `ORDER_${data.action}`, data.reason, undefined, { units: targets.map(t => t.identifier) }); await bumpOrders(tx, [id]); return { id, affected: targets.length };
+    await recordEvent(tx, actorId, null, id, `ORDER_${data.action}`, data.reason, undefined, { units: targets.map(t => t.identifier) }); await bumpOrders(tx, [id,...targets.map(t=>t.orderId)]); return { id, affected: targets.length };
   });
 }
 export async function savePurpose(input: unknown, id?: string) {

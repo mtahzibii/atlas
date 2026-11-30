@@ -51,6 +51,14 @@ describe("ORD-01/03: orders and confirmation", () => {
   });
 });
 describe("ORD-05/06 and UNIT states", () => {
+  it("keeps an order with no currently allocated devices in waiting state", () => {
+    expect(orderStatus([])).toBe("WAITING");
+  });
+  it("accepts transfer and non-customer allocation actions", () => {
+    const common = {expectedRevision:0,reason:"تخصیص جدید"};
+    expect(actionSchema.parse({...common,action:"TRANSFER",customerId:randomUUID(),targetOrderId:randomUUID()}).action).toBe("TRANSFER");
+    expect(actionSchema.parse({...common,action:"ALLOCATE",purposeId:randomUUID()}).action).toBe("ALLOCATE");
+  });
   it.each([
     [["WAITING", "WAITING"], "WAITING"], [["WAITING", "IN_PRODUCTION"], "IN_PRODUCTION"], [["PAUSED", "WAITING"], "PAUSED"], [["PAUSED", "IN_PRODUCTION"], "IN_PRODUCTION"], [["CANCELLED", "CANCELLED"], "CANCELLED"], [["CANCELLED", "WAREHOUSE", "DELIVERED"], "COMPLETED"], [["DELIVERED", "RETURNED"], "IN_PRODUCTION"],
   ])("derives order state for %j", (states, expected) => { expect(orderStatus(states)).toBe(expected); });

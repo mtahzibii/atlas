@@ -34,6 +34,7 @@ async function currentPlan(tx: Tx, unit: { id: string; bomVersion: { rows: Prism
 async function bump(tx: Tx, unit: ProductionUnit) {
   await tx.productionUnit.update({ where: { id: unit.id }, data: { revision: { increment: 1 } } });
   await tx.productionOrder.update({ where: { id: unit.orderId }, data: { revision: { increment: 1 } } });
+  if (unit.currentOrderId && unit.currentOrderId !== unit.orderId) await tx.productionOrder.update({where:{id:unit.currentOrderId},data:{revision:{increment:1}}});
 }
 function writable(unit: ProductionUnit, action: string) {
   try { assertWritable(unit.status, action, !!unit.partsLockedAt); } catch (e) { throw new AppError((e as Error).message); }

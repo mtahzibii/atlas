@@ -31,6 +31,17 @@ beforeAll(async () => {
 }, 60000);
 afterAll(async () => { await state.db?.close(); });
 describe("M8 embedded PostgreSQL migration and document guards", () => {
+  it("backfills the current order and allows a device to leave it without changing its production origin", async () => {
+    const db=state.db!;
+    const original=await db.query<{orderId:string;currentOrderId:string}>('SELECT "orderId","currentOrderId" FROM "ProductionUnit" WHERE id=$1',[unit]);
+    expect(original.rows[0]).toEqual({orderId:order,currentOrderId:order});
+    await db.transaction(async tx=>{
+      await tx.query('UPDATE "ProductionUnit" SET "currentOrderId"=NULL WHERE id=$1',[unit]);
+      expect((await tx.query('SELECT id FROM "ProductionUnit" WHERE "currentOrderId"=$1',[order])).rows).toHaveLength(0);
+      expect((await tx.query('SELECT "orderId" FROM "ProductionUnit" WHERE id=$1',[unit])).rows).toEqual([{orderId:order}]);
+      await tx.query('UPDATE "ProductionUnit" SET "currentOrderId"=$1 WHERE id=$2',[order,unit]);
+    });
+  });
   it("preserves a submitted M6 file, actor and path without rewriting or re-signing it", async () => {
     const result = await state.db!.query<{ legacyFileId: string; storageArea: string; version: number; target: string }>('SELECT v."legacyFileId",v."storageArea",v.version,l.target FROM "DocumentVersion" v JOIN "DocumentLink" l ON l."versionId"=v.id WHERE v.id=$1', [file]);
     expect(result.rows).toEqual([{ legacyFileId: file, storageArea: "WORKFLOW", version: 1, target: "STEP" }]);
