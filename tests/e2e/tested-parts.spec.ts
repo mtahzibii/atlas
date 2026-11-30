@@ -106,7 +106,7 @@ test("@db TST-01..08: batch scanner UI, logs, filters, correction and Excel", as
     await expect(page.getByText("بررسی دوباره سلامت قطعه", { exact: true })).toBeVisible();
     const filtered = await (await page.request.get(`/api/tested-parts?q=${suffix}&status=QUARANTINE`)).json(); expect(filtered.total).toBe(1);
     const exported = await page.request.get(`/api/tested-parts/export?q=${suffix}`); expect(exported.status()).toBe(200);
-    const book = new ExcelJS.Workbook(); await book.xlsx.load(await exported.body() as unknown as Parameters<typeof book.xlsx.load>[0]); expect(book.worksheets[0].rowCount).toBe(4); expect(book.worksheets[0].views[0].rightToLeft).toBe(true);
+    const book = new ExcelJS.Workbook(); await book.xlsx.load(await exported.body() as unknown as Parameters<typeof book.xlsx.load>[0]); expect(book.worksheets[0].rowCount).toBe(7); expect(book.worksheets[0].views[0].rightToLeft).toBe(true);
     const history = await (await page.request.get(`/api/tested-parts/${first.id}`)).json(); expect(history.events.length).toBe(3);
     await page.screenshot({ path: testInfo.outputPath("tested-part-history.png"), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally { await admin.dispose(); }

@@ -29,7 +29,7 @@ export function assertAnswers(sections: Sections, facts: Facts, answers: Answer[
     const item = items.find(i => i.id === a.itemId);
     if (!item || item.kind === "NOTE" || keys.has(a.itemId)) throw new Error("آیتم ناشناخته یا تکراری در پاسخ‌ها وجود دارد."); keys.add(a.itemId);
     if (applicability(item, facts) === "NA") { if (a.state !== "NA") throw new Error("آیتم خودکار نامرتبط قابل تغییر نیست."); continue; }
-    if (a.state === "NA" && (!item.allowNa || a.note.trim().length < 3)) throw new Error("برای N/A باید اجازه قالب و دلیل حداقل سه‌حرفی وجود داشته باشد.");
+    // Manual NA is a reviewed, not-required item; legacy FAILED remains a failure.
     if (a.state === "DONE" && item.kind === "VALUE" && (complete || a.value.trim())) {
       if (!a.value.trim()) throw new Error("مقدار آیتم تکمیل‌شده را وارد کنید.");
       if (item.valueType === "IP" && !z.ipv4().safeParse(a.value).success && !z.ipv6().safeParse(a.value).success) throw new Error("نشانی IP معتبر وارد کنید.");
@@ -37,5 +37,5 @@ export function assertAnswers(sections: Sections, facts: Facts, answers: Answer[
     }
   }
   if (complete && answers.some(a => a.state === "FAILED")) throw new Error("آیتم مردود باید پیش از تکمیل اصلاح شود.");
-  if (complete && items.some(i => i.kind !== "NOTE" && applicability(i, facts) !== "NA" && !answers.some(a => a.itemId === i.id && a.state === "DONE"))) throw new Error("تمام آیتم‌های مرتبط چک‌لیست باید انجام شده باشند.");
+  if (complete && items.some(i => i.kind !== "NOTE" && applicability(i, facts) !== "NA" && !answers.some(a => a.itemId === i.id && (a.state === "DONE" || a.state === "NA")))) throw new Error("تمام آیتم‌های مرتبط چک‌لیست باید انجام شده باشند.");
 }

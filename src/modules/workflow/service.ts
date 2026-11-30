@@ -20,13 +20,13 @@ export async function workflowActor(tx: Tx, actorId: string) {
   return { id: actorId, roles: user.roles.map(r => r.role.code), permissions: [...new Set(user.roles.flatMap(r => r.role.permissions))] };
 }
 export async function currentRun(tx: Tx, unitId: string) { return tx.workflowRun.findFirst({ where: { unitId }, orderBy: { cycle: "desc" }, include: { steps: { orderBy: { position: "asc" } }, template: true } }); }
-export async function stepRecord(tx: Tx, id: string, revision: number, unitRevision: number) {
+export async function stepRecord(tx: Tx, id: string, revision: number, unitRevision: number, allowWarehouseReset=false) {
   z.string().uuid().parse(id); const step = await tx.workflowStep.findUnique({ where: { id }, include: { run: { include: { unit: true } } } });
   if (!step) throw new AppError("مرحله پیدا نشد.", 404);
   const unit = step.run.unit, run = await currentRun(tx, unit.id);
   if (run?.id !== step.runId) throw new AppError("این گردش بایگانی شده است؛ گردش جاری دستگاه را باز کنید.", 409);
   if (step.revision !== revision || unit.revision !== unitRevision) throw new AppError("اطلاعات تغییر کرده است؛ صفحه را تازه کنید.", 409);
-  check(() => assertMutableUnit(unit.status)); return { step, unit, run, definition: step.definition as unknown as StepDefinition };
+  if(!(allowWarehouseReset&&unit.status==="WAREHOUSE"))check(() => assertMutableUnit(unit.status)); return { step, unit, run, definition: step.definition as unknown as StepDefinition };
 }
 export async function workflowEvent(tx: Tx, actorId: string, step: WorkflowStep, unit: ProductionUnit, action: string, reason: string, after: unknown) {
   await tx.workflowEvent.create({ data: { stepId: step.id, action, reason, before: json(step), after: json(after), createdById: actorId } });
@@ -41,7 +41,7 @@ async function partsReady(tx: Tx, unit: ProductionUnit) {
   const change = await tx.unitPartsChange.findFirst({ where: { unitId: unit.id, status: "APPROVED" }, orderBy: { approvedVersion: "desc" } });
   const rows = change ? change.rows as unknown as PlanRow[] : (bom.rows as unknown as PlanRow[]).map((r, i) => ({ ...r, key: `bom-${i}` }));
   const components = await tx.unitComponent.findMany({ where: { unitId: unit.id, removedAt: null } });
-  if (rows.some(row => !row.optional && components.filter(c => c.rowKey === row.key).length < row.quantity)) throw new AppError("ثبت قطعات الزامی LOM دستگاه کامل نشده است.");
+  if (rows.some(row => !/^caddy$/i.test(row.categoryName.trim()) && !row.optional && components.filter(c => c.rowKey === row.key).length < row.quantity)) throw new AppError("ثبت قطعات الزامی LOM دستگاه کامل نشده است.");
   if (await tx.unitPartsChange.count({ where: { unitId: unit.id, status: "PENDING" } })) throw new AppError("درخواست تغییر LOM در انتظار تصمیم مدیر است.");
 }
 async function evidence(tx: Tx, unit: ProductionUnit) {
@@ -64,8 +64,12 @@ export async function act(id: string, input: unknown) {
   return productionMutation(permission, (tx, actorId) => actInTransaction(tx, actorId, id, data));
 }
 export async function actInTransaction(tx: Tx, actorId: string, id: string, data: z.output<typeof actionSchema>) {
-    const actor = await workflowActor(tx, actorId), { step, unit, run, definition: def } = await stepRecord(tx, id, data.expectedRevision, data.expectedUnitRevision);
+    const actor = await workflowActor(tx, actorId), { step, unit, run, definition: def } = await stepRecord(tx, id, data.expectedRevision, data.expectedUnitRevision,data.action==="RESET");
     check(() => assertTransition(step.status, data.action));
+    if(data.action==="RESET" && completed(step.status)) {
+      const affected=new Set([step.key]);for(const child of run.steps){if(child.id!==step.id&&(child.definition as unknown as StepDefinition).dependencies.some(key=>affected.has(key))){affected.add(child.key);if(!["NOT_STARTED","FAILED","SKIPPED"].includes(child.status)){const revised=await tx.workflowStep.update({where:{id:child.id},data:{status:"FAILED",completionMode:"REVIEW",endedAt:new Date(),revision:{increment:1}}});await workflowEvent(tx,actorId,child,unit,"RESET","بازبینی پیش‌نیاز: "+data.reason,revised);}}}
+      if(unit.status==="WAREHOUSE")await tx.productionUnit.update({where:{id:unit.id},data:{status:"IN_PRODUCTION"}});
+    }
     const review = ["APPROVE", "REJECT"].includes(data.action);
     if (review) { if (!canRole(actor.roles, def.approverRoles)) throw new AppError("نقش شما اجازه تأیید این مرحله را ندارد.", 403); check(() => assertReview(step.performedById, actorId)); }
     else if (!["SKIP", "RESET"].includes(data.action)) {
@@ -109,7 +113,7 @@ export async function actInTransaction(tx: Tx, actorId: string, id: string, data
       }
       update = { ...update, status: "APPROVED", approvedById: actorId, endedAt: now };
     }
-    if (["REJECT", "FAIL", "RESET"].includes(data.action)) update = { ...update, status: "FAILED", endedAt: now };
+    if (["REJECT", "FAIL", "RESET"].includes(data.action)) update = { ...update, status: "FAILED", completionMode:"REVIEW", endedAt: now };
     if (data.action === "SKIP") update = { ...update, status: "SKIPPED", endedAt: now };
     const after = await tx.workflowStep.update({ where: { id }, data: update });
     if (data.action === "START") { await beginChecklist(tx, after, unit.id, actorId); await beginDocuments(tx, after, actorId); }

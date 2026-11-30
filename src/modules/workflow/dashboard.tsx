@@ -20,7 +20,7 @@ export function WorkflowDashboard() {
   const maxCount=Math.max(1,...stats.map(s=>Math.max(s.registered,s.produced)));
   let angle=0;
   const segments=stats.filter(s=>s.produced>0).map(s=>{const start=angle;angle+=360*s.produced/Math.max(1,chartTotal);return `${s.color} ${start}deg ${angle}deg`;});
-  return <section className="min-w-0 space-y-5">
+  return <section className="flex min-w-0 flex-col gap-6">
     <header className="flex flex-wrap items-center justify-between gap-3"><div><p className="eyebrow">فضای کاری / نمای کلی</p><h1 className="mt-1 text-2xl font-bold sm:text-3xl">داشبورد</h1><p className="mt-1 text-sm text-muted-foreground">نمای کلی تولید، مشتریان و آخرین فعالیت‌ها</p></div><div className="flex items-center gap-2"><Button asChild variant="outline"><Link href="/reports"><ChartNoAxesCombined size={17}/>گزارش‌ها</Link></Button><Button variant="outline" aria-label="به‌روزرسانی آمار داشبورد" disabled={busy} onClick={()=>void load()}><RefreshCw size={17} aria-hidden className={busy?"animate-spin":""}/></Button></div></header>
     {error&&<p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-danger">{error}</p>}
     {!data&&!error&&<LoadingState message="در حال دریافت آمار…"/>}

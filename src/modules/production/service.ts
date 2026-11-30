@@ -29,8 +29,8 @@ export async function identifierConfig(tx: Tx = getDb()) {
 }
 async function numbering(tx: Tx) {
   const year = jalaliYear();
-  const counter = await tx.unitIdentifierCounter.findUnique({ where: { year } });
-  const issued = (await tx.productionUnit.aggregate({ where: { identifierYear: year }, _max: { identifierSequence: true } }))._max.identifierSequence ?? 0;
+  const counter = await tx.unitIdentifierCounter.findFirst({ orderBy: { lastValue: "desc" } });
+  const issued = (await tx.productionUnit.aggregate({ _max: { identifierSequence: true } }))._max.identifierSequence ?? 0;
   const last = Math.max(counter?.lastValue ?? 0, issued);
   return { year, last, issued, hasGap: last > issued, config: await identifierConfig(tx) };
 }
@@ -77,9 +77,7 @@ async function planOrder(tx: Tx, data: z.output<typeof orderSchema>) {
     if (!product?.active || !bom || bom.productModelId !== product.id) throw new AppError(`مدل و نسخه LOM ردیف ${index + 1} معتبر نیست.`);
     if (bom.customerId && bom.customerId !== data.customerId || bom.orderReference && bom.orderReference.trim().toUpperCase() !== data.number) throw new AppError("LOM سفارشی متعلق به مشتری یا سفارش دیگری است.");
     if(line.customRows) {
-      const source=bom.rows as unknown as BomSnapshotRow[];
-      if(source.length!==line.customRows.length)throw new AppError("در شخصی‌سازی سفارش، مدل و تعداد قطعات قابل تغییر است؛ ساختار ردیف‌ها باید حفظ شود.");
-      line.customRows=line.customRows.map((change,i)=>{const row=source[i];return bomRowSchema.parse({categoryId:row.categoryId,partModelId:change.partModelId,quantity:change.quantity,variable:row.variable,optional:row.optional,alternativeIds:row.partModelId===change.partModelId?row.alternativeIds:[],notes:row.notes});});
+      await resolveBomRows(tx,line.customRows);
     }
     if (product.unitType === "DPE" && (line.parentUnitId || line.parentLineIndex !== null)) throw new AppError("شاسی DPE نمی‌تواند والد داشته باشد.");
     lineSnapshots.push({ position: index, quantity: line.quantity, product: { id: product.id, name: product.name, partNumber: product.partNumber, family: product.family, unitType: product.unitType, chassisBrand: product.chassisBrand, controllerModel: product.controllerModel, description: product.description }, bom: { id: bom.id, version: bom.version, customized: !!line.customRows || !!bom.customerId || !!bom.orderReference, rows: line.customRows ? await resolveBomRows(tx, line.customRows) : bom.rows as unknown as BomSnapshotRow[] } });
@@ -186,8 +184,8 @@ export async function editUnit(id: string, input: unknown) {
     const unit = await tx.productionUnit.findUnique({ where: { id } }); if (!unit) throw new AppError("دستگاه پیدا نشد.", 404);
     if (unit.revision !== data.expectedRevision) throw new AppError("دستگاه تغییر کرده است؛ اطلاعات را تازه کنید.", 409);
     if (["CANCELLED", "DELIVERED"].includes(unit.status)) throw new AppError("این دستگاه در وضعیت فعلی قابل ویرایش نیست.");
-    const after = await tx.productionUnit.update({ where: { id }, data: { ipmiIp: data.ipmiIp, internalIp: data.internalIp, notes: data.notes, revision: { increment: 1 } } });
-    await recordEvent(tx, actorId, unit, unit.orderId, "METADATA_UPDATED", data.reason, { ipmiIp: unit.ipmiIp, internalIp: unit.internalIp, notes: unit.notes }, { ipmiIp: after.ipmiIp, internalIp: after.internalIp, notes: after.notes }); await bumpOrders(tx, [unit.orderId]); return after;
+    const after = await tx.productionUnit.update({ where: { id }, data: { ...(data.customerSerial!==undefined?{customerSerial:data.customerSerial||null}:{}), ipmiIp: data.ipmiIp, internalIp: data.internalIp, notes: data.notes, revision: { increment: 1 } } });
+    await recordEvent(tx, actorId, unit, unit.orderId, "METADATA_UPDATED", data.reason, { customerSerial:unit.customerSerial, ipmiIp: unit.ipmiIp, internalIp: unit.internalIp, notes: unit.notes }, { customerSerial:after.customerSerial, ipmiIp: after.ipmiIp, internalIp: after.internalIp, notes: after.notes }); await bumpOrders(tx, [unit.orderId]); return after;
   });
 }
 export async function editOrder(id: string, input: unknown) {
@@ -255,7 +253,7 @@ export async function orderAction(id: string, input: unknown) {
   return productionMutation("production.control", async (tx, actorId) => {
     const order = await tx.productionOrder.findUnique({ where: { id }, include: { units: true } }); if (!order) throw new AppError("سفارش پیدا نشد.", 404);
     if (order.revision !== data.expectedRevision) throw new AppError("سفارش تغییر کرده است؛ اطلاعات را تازه کنید.", 409);
-    const targets = order.units.filter(u => data.action === "RESUME" ? u.status === "PAUSED" : data.action === "PAUSE" ? ["WAITING", "IN_PRODUCTION", "RETURNED"].includes(u.status) : !["CANCELLED", "WAREHOUSE", "DELIVERED"].includes(u.status));
+    const targets = order.units.filter(u => data.action === "RESUME" ? u.status === "PAUSED" : data.action === "PAUSE" ? ["WAITING", "IN_PRODUCTION", "RETURNED"].includes(u.status) : u.status !== "CANCELLED");
     if (!targets.length) throw new AppError("دستگاهی برای این عملیات وجود ندارد.");
     for (const unit of targets) await stateChange(tx, actorId, unit, data.action, data.reason);
     await recordEvent(tx, actorId, null, id, `ORDER_${data.action}`, data.reason, undefined, { units: targets.map(t => t.identifier) }); await bumpOrders(tx, [id]); return { id, affected: targets.length };

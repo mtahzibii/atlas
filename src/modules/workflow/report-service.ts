@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { brandReport } from "@/lib/report-header";
 import {getDb} from "@/lib/db";
 import {requireActor} from "@/modules/auth/service";
 import {jalaliInput,jalaliDate} from "@/lib/date";
@@ -32,4 +33,4 @@ export async function productionReport(params:URLSearchParams){
   for(const [label,value] of groups)add("مدل تولیدشده",label,value);for(const [label,value] of months)add("ماه تکمیل",label,value);for(const [label,value] of stages)add("مرحله در جریان",label,value);const orderCounts=new Map<string,number>();for(const o of orders){const status=orderStatus(o.units.map(u=>u.status));orderCounts.set(status,(orderCounts.get(status)??0)+1);}for(const [status,count] of orderCounts)add("وضعیت سفارش",orderStatusNames[status]??status,count);
   return {from:from??"",to:to??"",generatedAt:jalaliDate(new Date()),rows};
 }
-export async function exportReport(params:URLSearchParams){const report=await productionReport(params),book=new ExcelJS.Workbook(),sheet=book.addWorksheet("گزارش تولید",{views:[{rightToLeft:true,state:"frozen",ySplit:1}]});sheet.addRow(["بخش","شاخص","مقدار"]);for(const r of report.rows)sheet.addRow([r.section,r.label,r.value]);sheet.getRow(1).font={bold:true};sheet.columns=[{width:25},{width:65},{width:20}];return new Response(new Uint8Array(await book.xlsx.writeBuffer()),{headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Content-Disposition":"attachment; filename=production-report.xlsx","Cache-Control":"private, no-store"}});}
+export async function exportReport(params:URLSearchParams){const report=await productionReport(params),book=new ExcelJS.Workbook(),sheet=book.addWorksheet("گزارش تولید",{views:[{rightToLeft:true,state:"frozen",ySplit:1}]});sheet.addRow(["بخش","شاخص","مقدار"]);for(const r of report.rows)sheet.addRow([r.section,r.label,r.value]);sheet.getRow(1).font={bold:true};sheet.columns=[{width:25},{width:65},{width:20}];brandReport(sheet);return new Response(new Uint8Array(await book.xlsx.writeBuffer()),{headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Content-Disposition":"attachment; filename=production-report.xlsx","Cache-Control":"private, no-store"}});}

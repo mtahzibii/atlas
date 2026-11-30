@@ -34,8 +34,11 @@ test("@db CAT-01..06/09: catalog UI, alternatives, immutable and concurrent LOM 
   await page.goto("/catalog");
   await expect(page.getByRole("heading", { name: "کاتالوگ و LOM", exact: true })).toBeVisible();
   const logo = page.getByRole("img", { name: "HPDS", exact: true });
+  const openMenu = page.getByRole("button", { name: "باز کردن منو", exact: true });
+  if (await openMenu.isVisible()) await openMenu.click();
   await expect(logo).toBeVisible();
   await expect(logo).toHaveJSProperty("naturalWidth", 476);
+  if (await page.getByRole("button", { name: "بستن منو", exact: true }).isVisible()) await page.getByRole("button", { name: "بستن منو", exact: true }).click();
   await page.getByRole("button", { name: "دسته‌های قطعه", exact: true }).click();
   await page.getByRole("button", { name: "افزودن دسته", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "افزودن دسته قطعه" });

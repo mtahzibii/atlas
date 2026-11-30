@@ -41,6 +41,6 @@ export function chooseTemplate<T extends { id: string; scopeKey: string; version
 export function assertReview(executor: string | null, reviewer: string) { if (!executor || executor === reviewer) throw new Error("انجام‌دهنده و تأییدکننده باید دو فرد متفاوت باشند؛ حتی برای مدیر و ادمین."); }
 export function assertMutableUnit(status: string) { if (["PAUSED", "CANCELLED", "WAREHOUSE", "DELIVERED"].includes(status)) throw new Error("در وضعیت فعلی دستگاه امکان تغییر مراحل وجود ندارد."); }
 export function assertTransition(state: string, action: string) {
-  const allowed: Record<string, string[]> = { COMPLETE: ["IN_PROGRESS", "PENDING_APPROVAL"], RESET: ["IN_PROGRESS", "PENDING_APPROVAL"], START: ["NOT_STARTED", "FAILED"], SAVE: ["IN_PROGRESS"], SUBMIT: ["IN_PROGRESS"], APPROVE: ["PENDING_APPROVAL"], REJECT: ["PENDING_APPROVAL"], FAIL: ["IN_PROGRESS"], SKIP: ["NOT_STARTED", "IN_PROGRESS", "FAILED", "PENDING_APPROVAL"] };
+  const allowed: Record<string, string[]> = { COMPLETE: ["IN_PROGRESS", "PENDING_APPROVAL"], RESET: ["IN_PROGRESS", "PENDING_APPROVAL", "APPROVED"], START: ["NOT_STARTED", "FAILED"], SAVE: ["IN_PROGRESS"], SUBMIT: ["IN_PROGRESS"], APPROVE: ["PENDING_APPROVAL"], REJECT: ["PENDING_APPROVAL"], FAIL: ["IN_PROGRESS"], SKIP: ["NOT_STARTED", "IN_PROGRESS", "FAILED", "PENDING_APPROVAL"] };
   if (!allowed[action]?.includes(state)) throw new Error("این عملیات برای وضعیت فعلی مرحله مجاز نیست.");
 }

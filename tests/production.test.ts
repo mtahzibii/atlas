@@ -59,8 +59,8 @@ describe("ORD-05/06 and UNIT states", () => {
     expect(transition("PAUSED", "RESUME", "WAITING")).toBe("WAITING");
     expect(transition("PAUSED", "RESUME", "IN_PRODUCTION")).toBe("IN_PRODUCTION");
     expect(transition("WAREHOUSE", "DELIVER", null)).toBe("DELIVERED");
-    expect(transition("DELIVERED", "RETURN", null)).toBe("RETURNED");
-    for (const [state, action] of [["WAITING", "DELIVER"], ["WAITING", "RETURN"], ["CANCELLED", "RESUME"], ["DELIVERED", "CANCEL"], ["WAREHOUSE", "START"]]) expect(() => transition(state, action, null)).toThrow();
+    expect(transition("DELIVERED", "RETURN", null)).toBe("RETURNED"); expect(transition("DELIVERED","CANCEL",null)).toBe("CANCELLED");expect(transition("WAREHOUSE","CANCEL",null)).toBe("CANCELLED");
+    for (const [state, action] of [["WAITING", "DELIVER"], ["WAITING", "RETURN"], ["CANCELLED", "RESUME"], ["WAREHOUSE", "START"]]) expect(() => transition(state, action, null)).toThrow();
   });
   it("requires cancellation confirmation and validates network addresses", () => {
     const action = { action: "CANCEL", expectedRevision: 0, reason: "لغو به درخواست مشتری" };

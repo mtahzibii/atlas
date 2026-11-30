@@ -64,8 +64,8 @@ describe("TST-04: log metadata and content", () => {
 it("TST-07: exports RTL, Jalali dates, literal strings and leading zero serials", async () => {
   const bytes = await testedPartsWorkbook([{ serial: "0000123", testedAt: "2026-11-26T00:00:00Z", result: "PASS", status: "FREE", notes: "=SUM(1,2)", installedUnitLabel: null, partModel: { name: "CPU", partNumber: "CPU-1", category: { name: "CPU" } }, batch: { code: "TST-QA" }, createdBy: { displayName: "کارشناس" } }]);
   const book = new ExcelJS.Workbook(); await book.xlsx.load(bytes);
-  const sheet = book.worksheets[0]; expect(sheet.views[0].rightToLeft).toBe(true);
-  expect(sheet.getCell("A2").value).toBe("0000123"); expect(sheet.getCell("A2").type).toBe(ExcelJS.ValueType.String);
-  expect(sheet.getCell("K2").value).toBe("=SUM(1,2)"); expect(sheet.getCell("K2").type).toBe(ExcelJS.ValueType.String);
-  expect(sheet.getCell("E2").text).toContain("۱۴۰۵"); expect(sheet.getCell("G2").value).toBe("قبول");
+  const sheet = book.worksheets[0]; expect(sheet.views[0].rightToLeft).toBe(true); expect(sheet.getCell("A1").text).toContain("HPDS");
+  expect(sheet.getCell("A5").value).toBe("0000123"); expect(sheet.getCell("A5").type).toBe(ExcelJS.ValueType.String);
+  expect(sheet.getCell("K5").value).toBe("=SUM(1,2)"); expect(sheet.getCell("K5").type).toBe(ExcelJS.ValueType.String);
+  expect(sheet.getCell("E5").text).toContain("۱۴۰۵"); expect(sheet.getCell("G5").value).toBe("قبول");
 });

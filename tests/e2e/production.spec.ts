@@ -75,7 +75,7 @@ test("@db ORD/UNIT: manager wizard, same-order DAE, order forms, snapshots and p
   await page.goto(`/units/${dpe.id}`); await expect(page.getByRole("heading", { name: dpe.identifier, exact: true })).toBeVisible(); await expect(page.getByRole("link", { name: /^E[12] · EN-/ })).toHaveCount(2);
   await page.getByLabel("IPMI IP", { exact: true }).fill("192.0.2.10"); await page.getByLabel("IP داخلی", { exact: true }).fill("2001:db8::10"); await expect(page.getByLabel("دلیل ویرایش مشخصات", { exact: true })).toHaveCount(0);
   const changed = page.waitForResponse(r => r.url().endsWith(`/api/production/units/${dpe.id}`) && r.request().method() === "PATCH"); await page.getByRole("button", { name: "ذخیره مشخصات دستگاه", exact: true }).click(); expect((await changed).status()).toBe(200);
-  await page.getByRole("button", { name: "تاریخچه", exact: true }).click(); await expect(page.getByText("ویرایش مشخصات دستگاه", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "مستندات و تاریخچه", exact: true }).click(); await expect(page.getByText("ویرایش مشخصات دستگاه", { exact: true })).toBeVisible();
   await post(page.request, "/api/catalog/boms", { productModelId: f.dpe.id, expectedLatestVersion: 1, derivedFromId: f.dpeBom.id, reason: "نسخه جدید پس از تولید دستگاه", rows: [{ ...f.rows[0], quantity: 4 }] });
   const original = await (await page.request.get(`/api/production/units/${dpe.id}`)).json(); expect(original.bomVersion.id).toBe(f.dpeBom.id); expect(original.bomVersion.rows[0].quantity).toBe(1);
   await action(page.request, "units", dpe.id, "START"); const started = await (await page.request.get(`/api/production/units/${dpe.id}`)).json(); expect(started.productionStartedAt).toBeTruthy();

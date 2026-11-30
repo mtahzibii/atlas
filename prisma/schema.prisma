@@ -352,6 +352,7 @@ model ProductionUnit {
   identifier String @unique
   identifierYear Int
   identifierSequence Int
+  customerSerial String? @unique
   orderId String
   order ProductionOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
   orderLineId String

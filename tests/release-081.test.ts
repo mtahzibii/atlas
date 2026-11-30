@@ -50,7 +50,7 @@ describe("0.8.1 customer/device production flow on embedded PostgreSQL",()=>{
     const line={productModelId:product.id,bomVersionId:bom.id};
     await expect(previewOrder({purposeId:purpose.id,customerName:"نام ثبت‌نشده",lines:[line]})).rejects.toThrow(/کاتالوگ/);
     const draft={purposeId:purpose.id,customerId:customer.id,lines:[{...line,customRows:[{...rows[0],partModelId:b.id,quantity:2}]},line]};
-    await expect(previewOrder({...draft,lines:[{...line,customRows:[{...rows[0],optional:true,quantity:0}]}]})).rejects.toThrow();
+    await expect(previewOrder({...draft,lines:[{...line,customRows:[{...rows[0],optional:false,quantity:0}]}]})).rejects.toThrow();
     const preview=await previewOrder(draft);expect(preview.units).toHaveLength(2);expect(preview.lines[0].bom.customized).toBe(true);expect(preview.lines[0].bom.rows[0].partNumber).toBe(b.partNumber);
     const result=await createOrder({order:draft,expectedIdentifiers:preview.units.map(u=>u.identifier),confirmIdentifiers:true,acknowledgeGaps:true});
     const saved=await state.db!.productionOrder.findUniqueOrThrow({where:{id:result.id},include:{units:{include:{bomVersion:true}}}});
@@ -91,14 +91,14 @@ describe("0.8.1 customer/device production flow on embedded PostgreSQL",()=>{
     expect(report.rows.find(r=>r.section==="مدل تولیدشده"&&r.label.includes(product.partNumber))?.value).toBe(1);
     expect((await productionReport(new URLSearchParams({from:"1400/01/01",to:"1400/01/02"}))).rows.find(r=>r.label==="دستگاه ثبت‌شده")?.value).toBe(0);
     await expect(productionReport(new URLSearchParams({from:"1405/01/02",to:"1405/01/01"}))).rejects.toThrow();
-    const reportBook=new ExcelJS.Workbook();await reportBook.xlsx.load(await (await exportReport(new URLSearchParams())).arrayBuffer() as unknown as Parameters<typeof reportBook.xlsx.load>[0]);expect(reportBook.worksheets[0].views[0].rightToLeft).toBe(true);expect(reportBook.worksheets[0].rowCount).toBe(report.rows.length+1);
+    const reportBook=new ExcelJS.Workbook();await reportBook.xlsx.load(await (await exportReport(new URLSearchParams())).arrayBuffer() as unknown as Parameters<typeof reportBook.xlsx.load>[0]);expect(reportBook.worksheets[0].views[0].rightToLeft).toBe(true);expect(reportBook.worksheets[0].rowCount).toBe(report.rows.length+4);
     if(process.env.ATLAS_VERIFY_PDF==="1"){for(const kind of ["summary","orders","units","parts"]){const output=await reportPdf(new URLSearchParams({kind}));expect(output.headers.get("Content-Type")).toBe("application/pdf");expect(Buffer.from(await output.arrayBuffer()).subarray(0,5).toString()).toBe("%PDF-");}}
     for (const kind of ["orders","units"] as const) {
       const result=await exportProduction(kind,{customerId:customer.id});
       const book=new ExcelJS.Workbook();await book.xlsx.load(await result.arrayBuffer() as unknown as Parameters<typeof book.xlsx.load>[0]);
-      expect(book.worksheets[0].rowCount).toBe(kind==="orders"?2:4);
+      expect(book.worksheets[0].rowCount).toBe(kind==="orders"?5:7);
       expect(book.worksheets[0].views[0].rightToLeft).toBe(true);
-      if(kind==="orders")expect(book.worksheets[0].getCell("D2").value).toContain(product.partNumber);
+      if(kind==="orders")expect(book.worksheets[0].getCell("D5").value).toContain(product.partNumber);
     }
     // Existing pending attempts can be completed without rewriting their PDF.
     const legacy=saved.units.find(u=>u.bomVersionId===bom.id)!;

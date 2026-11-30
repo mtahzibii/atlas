@@ -29,7 +29,7 @@ async function currentPlan(tx: Tx, unit: { id: string; bomVersion: { rows: Prism
   const approved = await tx.unitPartsChange.findFirst({ where: { unitId: unit.id, status: "APPROVED" }, orderBy: { approvedVersion: "desc" } });
   const rows = approved ? approved.rows as unknown as PlanRow[] : basePlan(unit.bomVersion.rows as unknown as BomSnapshotRow[]);
   const categories = await tx.partCategory.findMany({ where: { id: { in: rows.map(r => r.categoryId) } } });
-  return { version: approved?.approvedVersion ?? 0, rows: rows.map(r => { const c = categories.find(c => c.id === r.categoryId); return { ...r, serialPolicy: c?.serialPolicy ?? r.serialPolicy, requiresTest: c?.requiresTest ?? r.requiresTest }; }) };
+  return { version: approved?.approvedVersion ?? 0, rows: rows.filter(r=>!/^caddy$/i.test(r.categoryName.trim())).map(r => { const c = categories.find(c => c.id === r.categoryId); return { ...r, serialPolicy: c?.serialPolicy ?? r.serialPolicy, requiresTest: c?.requiresTest ?? r.requiresTest }; }) };
 }
 async function bump(tx: Tx, unit: ProductionUnit) {
   await tx.productionUnit.update({ where: { id: unit.id }, data: { revision: { increment: 1 } } });
@@ -118,7 +118,6 @@ export async function install(id: string, input: unknown) {
     if(data.completeStage){
       await grant(tx,actorId,"workflow.execute");
       if(!stage || !["NOT_STARTED","FAILED","IN_PROGRESS"].includes(stage.status))throw new AppError("مرحله ثبت قطعات قابل تکمیل نیست.",409);
-      if(plan.version!==0)throw new AppError("این دستگاه دارای LOM تغییر یافته است؛ ابتدا از عملیات دستگاه بررسی کنید.",409);
       for(const entry of data.entries){const row=plan.rows.find(r=>r.key===entry.rowKey);if(row?.partModelId&&!row.variable&&row.partModelId!==entry.partModelId)throw new AppError("مدل قطعه باید مطابق LOM سفارش باشد.");}
     }
     const result = []; for (const entry of data.entries) result.push(await addComponent(tx, actorId, unit, plan, entry, data.reason));

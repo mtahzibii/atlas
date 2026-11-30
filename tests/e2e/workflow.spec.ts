@@ -107,8 +107,11 @@ test("@db M8.1 UI: dashboard statistics and direct completion unlock the next st
   await expect(page.getByRole("link",{name:"مشاهده تمام دستگاه‌ها",exact:true})).toHaveAttribute("href","/units");
   await expect(page.getByRole("link",{name:"مشاهده تمام قطعات تست‌شده",exact:true})).toHaveAttribute("href","/tested-parts");
   await page.goto("/units/"+id+"?tab=steps");const data=await state(page.request,id),first=data.runs[0].steps[0],card=page.locator("#stage-"+first.id);
-  await card.getByLabel("توضیحات دریافت سفارش تولید (اختیاری)",{exact:true}).fill("فرم سفارش بررسی شد");await card.getByRole("button",{name:"تأیید مرحله اول",exact:true}).click();await expect(card.getByText("انجام شد",{exact:true})).toBeVisible();
+  await card.locator("summary").first().click();
+  await expect(card.getByRole("link",{name:/دریافت فرم سفارش تولید/})).toBeVisible();
+  await expect(card.getByText("انجام شده",{exact:true})).toBeVisible();
+  await expect(card.locator('input[type="file"]')).toHaveCount(0);
   const saved=await state(page.request,id);expect(saved.runs[0].steps[0].completionMode).toBe("DIRECT");expect(saved.runs[0].steps[0].approvedById).toBe(null);
-  const second=page.locator("#stage-"+saved.runs[0].steps[1].id);await expect(second.getByRole("button",{name:"شروع مرحله",exact:true})).toHaveCount(0);await expect(second.getByRole("link",{name:"ثبت سریال قطعات",exact:true})).toHaveAttribute("href","/units/"+id+"?tab=parts");
+  const second=page.locator("#stage-"+saved.runs[0].steps[1].id);await second.locator("summary").first().click();await expect(second.getByRole("button",{name:"شروع مرحله",exact:true})).toHaveCount(0);await expect(second.getByRole("link",{name:"ثبت سریال قطعات",exact:true})).toHaveAttribute("href","/units/"+id+"?tab=parts");
   await expect(card.getByText("اسناد مشترک و نسخه‌های سند",{exact:true})).toHaveCount(0);await page.screenshot({path:testInfo.outputPath("direct-stage.png"),fullPage:true});
 });

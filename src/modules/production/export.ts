@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { brandReport } from "@/lib/report-header";
 import { AppError } from "@/lib/http";
 import { listProduction } from "./service";
 import { orderStatusNames, unitStatusNames } from "./policy";
@@ -10,5 +11,5 @@ export async function exportProduction(kind: "orders" | "units", filters: unknow
   sheet.addRow(kind==="orders"?["نام مشتری","شناسه مشتری","تعداد دستگاه درخواستی","مدل محصول","اولویت","وضعیت"]:["نوع دستگاه","شناسه دستگاه","مشتری","مدل محصول","وضعیت"]);
   for(const row of data.items){if("unitCount" in row)sheet.addRow([row.customer?.name??"بدون مشتری",row.customer?.code??"",row.unitCount,row.productModels.join("، "),priority[row.priority],orderStatusNames[row.status]]);else{const model=row.productSnapshot as {family:string;partNumber:string};sheet.addRow([model.family,row.identifier,row.customer?.name??"بدون مشتری",model.partNumber,unitStatusNames[row.status]]);}}
   sheet.getRow(1).font={bold:true};sheet.columns.forEach(c=>{c.width=28;});sheet.autoFilter={from:"A1",to:kind==="orders"?"F1":"E1"};
-  return new Response(new Uint8Array(await book.xlsx.writeBuffer()),{headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Content-Disposition":`attachment; filename="${kind}.xlsx"`,"Cache-Control":"private, no-store"}});
+  brandReport(sheet);return new Response(new Uint8Array(await book.xlsx.writeBuffer()),{headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Content-Disposition":`attachment; filename="${kind}.xlsx"`,"Cache-Control":"private, no-store"}});
 }
