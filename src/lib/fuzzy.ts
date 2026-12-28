@@ -10,7 +10,9 @@ export function searchScore(label: string, query: string, tolerance = 0) {
   const text = normalizeSearch(label), q = normalizeSearch(query);
   if (!q) return 0;
   if (text.includes(q)) return text.startsWith(q) ? 0 : 1;
+  const words = q.split(/\s+/);
+  if (words.every(word => text.includes(word))) return 2;
   if (!tolerance) return Infinity;
   const score = Math.min(editDistance(text, q), ...text.split(/\s+/).map(word => editDistance(word, q)));
-  return score <= Math.min(tolerance, Math.max(0, q.length - 1)) ? score + 2 : Infinity;
+  return score <= Math.min(tolerance, Math.max(0, q.length - 1)) ? score + 3 : Infinity;
 }

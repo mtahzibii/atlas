@@ -1,0 +1,82 @@
+# Use deploy/atlasctl to protect data during migration and replacement.
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: atlas
+      POSTGRES_DB: atlas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run deploy/atlasctl init}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U atlas -d atlas"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    stop_grace_period: 60s
+    networks: [backend]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
+  app:
+    image: ${ATLAS_IMAGE:?Set ATLAS_IMAGE}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    environment:
+      DATABASE_URL: postgresql://atlas_web:${ATLAS_WEB_PASSWORD:?Set ATLAS_WEB_PASSWORD}@postgres:5432/atlas?schema=public
+      APP_TIMEZONE: Asia/Tehran
+      TZ: Asia/Tehran
+      NODE_ENV: production
+      SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
+      SEED_DEMO_USERS: "false"
+      ATLAS_MAX_UPLOAD_BYTES: "104857600"
+      ATLAS_CONTAINER: "1"
+    depends_on:
+      postgres: {condition: service_healthy}
+    volumes:
+      - storage_data:/app/storage
+    shm_size: 256mb
+    stop_grace_period: 60s
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend, frontend]
+    healthcheck:
+      test: ["CMD", "node", "--input-type=module", "-e", "import pg from 'pg'; const c=new pg.Client({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:3000}); try{await c.connect();await c.query('SELECT 1 FROM \"User\" LIMIT 1');const r=await fetch('http://127.0.0.1:3000/api/health',{signal:AbortSignal.timeout(3000)});if(!r.ok)process.exitCode=1}catch{process.exitCode=1}finally{await c.end()}"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      ATLAS_HOST: ${ATLAS_HOST:?Run deploy/atlasctl init}
+      ATLAS_TLS_MODE: ${ATLAS_TLS_MODE:-internal}
+    depends_on:
+      app: {condition: service_healthy}
+    ports:
+      - "${ATLAS_BIND_IP:?Set ATLAS_BIND_IP}:80:80"
+      - "${ATLAS_BIND_IP:?Set ATLAS_BIND_IP}:443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+      - ./deploy/tls:/etc/caddy/tls:ro,Z
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [frontend]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
+networks:
+  backend: {internal: true}
+  frontend: {}
+volumes:
+  postgres_data:
+    name: ${ATLAS_DB_VOLUME:?Set database volume}
+  storage_data:
+    name: ${ATLAS_STORAGE_VOLUME:?Set storage volume}
+  caddy_data: {}
+  caddy_config: {}

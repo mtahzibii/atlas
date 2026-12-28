@@ -7,12 +7,12 @@ type Tx = Prisma.TransactionClient;
 export const json = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 function canonical(v: unknown): unknown { if (v instanceof Date) return v.toISOString(); if (Array.isArray(v)) return v.map(canonical); if (v && typeof v === "object") return Object.fromEntries(Object.keys(v).sort().map(key => [key, canonical((v as Record<string, unknown>)[key])])); return v; }
 export const digest = (v: unknown) => createHash("sha256").update(JSON.stringify(canonical(v))).digest("hex");
-export type Context = { header: { identifier: string; customerName: string; productionStartedAt: string | null; model: string; partNumber: string; family: string; ipmiIp: string; internalIp: string }; facts: Facts; references: { partModelId: string; partNumber: string; version: number; values: { key: string; label: string; value: string }[] }[]; factsHash: string; capturedAt: string };
+export type Context = { header: { identifierSequence?: number; identifier: string; customerName: string; productionStartedAt: string | null; model: string; partNumber: string; family: string; ipmiIp: string; internalIp: string }; facts: Facts; references: { partModelId: string; partNumber: string; version: number; values: { key: string; label: string; value: string }[] }[]; factsHash: string; capturedAt: string };
 export async function material(tx: Tx, unitId: string) {
   const unit = await tx.productionUnit.findUniqueOrThrow({ where: { id: unitId }, include: { customer: { select: { name: true } } } });
   const product = unit.productSnapshot as { name?: string; partNumber?: string; family?: string; chassisBrand?: string; controllerModel?: string };
   const parts = await tx.unitComponent.findMany({ where: { unitId, removedAt: null }, include: { partModel: { include: { category: true } } }, orderBy: { id: "asc" } });
-  const header = { identifier: unit.identifier, customerName: unit.customer?.name ?? "بدون مشتری", productionStartedAt: unit.productionStartedAt?.toISOString() ?? null, model: product.name ?? "", partNumber: product.partNumber ?? "", family: product.family ?? "", ipmiIp: unit.ipmiIp, internalIp: unit.internalIp };
+  const header = { identifierSequence:unit.identifierSequence, identifier: unit.identifier, customerName: unit.customer?.name ?? "بدون مشتری", productionStartedAt: unit.productionStartedAt?.toISOString() ?? null, model: product.name ?? "", partNumber: product.partNumber ?? "", family: product.family ?? "", ipmiIp: unit.ipmiIp, internalIp: unit.internalIp };
   const facts: Facts = { productModelId: unit.productModelId, family: product.family ?? "", chassisBrand: product.chassisBrand ?? "", controllerModels: [...new Set([product.controllerModel ?? "", ...parts.filter(p => /raid|controller|کنترلر|^RC$/i.test(p.partModel.category.name)).flatMap(p => [p.partModel.name, p.partModel.partNumber])].filter(Boolean))], partModelIds: [...new Set(parts.map(p => p.partModelId))].sort() };
   return { header, facts, factsHash: digest({ header, facts, parts: parts.map(p => p.id), customerId: unit.customerId }), parts };
 }
@@ -33,10 +33,12 @@ export async function bindChecklists(tx: Tx, unit: { id: string; productModelId:
     await tx.checklistBinding.create({ data: { stepId: step.id, templateId: template.id } });
   }
 }
-export async function beginChecklist(tx: Tx, step: WorkflowStep, unitId: string, actorId: string) {
+export async function beginChecklist(tx: Tx, step: WorkflowStep, unitId: string, actorId: string, reuse=false) {
   const binding = await tx.checklistBinding.findUnique({ where: { stepId: step.id }, include: { template: true } }); if (!binding) return;
   const context = await captureContext(tx, unitId), sections = sectionsSchema.parse(binding.template.sections);
-  await tx.checklistInstance.create({ data: { bindingId: binding.id, attempt: step.attempt, answers: json(initialAnswers(sections, context.facts)), context: json(context), factsHash: context.factsHash, modifiedById: actorId } });
+  const previous=reuse ? await tx.checklistInstance.findUnique({where:{bindingId_attempt:{bindingId:binding.id,attempt:step.attempt-1}}}) : null;
+  const answers=previous?.factsHash===context.factsHash ? previous.answers : initialAnswers(sections,context.facts);
+  await tx.checklistInstance.create({ data: { bindingId: binding.id, attempt: step.attempt, answers: json(answers), context: json(context), factsHash: context.factsHash, modifiedById: actorId } });
 }
 export async function assertChecklistComplete(tx: Tx, step: WorkflowStep, unitId: string) {
   const binding = await tx.checklistBinding.findUnique({ where: { stepId: step.id }, include: { template: true } }); if (!binding) return false;
@@ -47,26 +49,17 @@ export async function assertChecklistComplete(tx: Tx, step: WorkflowStep, unitId
   return true;
 }
 export type DocumentContent = { completionMode?: "DIRECT"; title: string; code: string; templateVersion: number; documentVersion: number; isSample: boolean; attempt: number; context: Context; sections: Sections; answers: Answer[]; performer: { id: string; name: string; at: string }; approver: { id: string; name: string; at: string } | null };
-export async function sealChecklist(tx: Tx, step: WorkflowStep, unitId: string, actorId: string, approved: boolean, direct = false) {
+export async function sealChecklist(tx: Tx, step: WorkflowStep, unitId: string, actorId: string, approved: boolean, direct=false) {
   const binding = await tx.checklistBinding.findUnique({ where: { stepId: step.id }, include: { template: true } }); if (!binding) return;
   const instance = await tx.checklistInstance.findUniqueOrThrow({ where: { bindingId_attempt: { bindingId: binding.id, attempt: step.attempt } } });
   const performer = await tx.user.findUniqueOrThrow({ where: { id: step.performedById! }, select: { id: true, displayName: true } });
   const actor = await tx.user.findUniqueOrThrow({ where: { id: actorId }, select: { id: true, displayName: true } }); const now = new Date();
-  const submitted = approved ? await tx.checklistDocument.findFirstOrThrow({ where: { instanceId: instance.id, version: 1 } }) : null;
-  const content: DocumentContent = approved ? { ...(submitted!.content as unknown as DocumentContent), documentVersion: 2, approver: { id: actor.id, name: actor.displayName, at: now.toISOString() } } : { ...(direct?{completionMode:"DIRECT" as const}:{}), title: binding.template.title, code: binding.template.code, templateVersion: binding.template.version, documentVersion: 1, isSample: binding.template.isSample, attempt: step.attempt, context: instance.context as unknown as Context, sections: sectionsSchema.parse(binding.template.sections), answers: instance.answers as unknown as Answer[], performer: { id: performer.id, name: performer.displayName, at: now.toISOString() }, approver: null };
+  const submitted = approved ? await tx.checklistDocument.findFirstOrThrow({ where: { instanceId: instance.id }, orderBy:{version:"desc"} }) : null;
+  if(approved && (instance.approvedAt || (submitted!.content as unknown as DocumentContent).approver))throw new AppError("تأیید قبلاً ثبت شده است.",409);
+  const content: DocumentContent = approved ? { ...(submitted!.content as unknown as DocumentContent), documentVersion: submitted!.version+1, approver: { id: actor.id, name: actor.displayName, at: now.toISOString() } } : { ...(direct?{completionMode:"DIRECT" as const}:{}), title: binding.template.title, code: binding.template.code, templateVersion: binding.template.version, documentVersion: 1, isSample: binding.template.isSample, attempt: step.attempt, context: instance.context as unknown as Context, sections: sectionsSchema.parse(binding.template.sections), answers: instance.answers as unknown as Answer[], performer: { id: performer.id, name: performer.displayName, at: now.toISOString() }, approver: null };
+  if(approved)delete content.completionMode;
   await tx.checklistInstance.update({ where: { id: instance.id }, data: { revision: { increment: 1 }, ...(approved ? { approvedAt: now, approvedById: actorId } : { submittedAt: now, submittedById: actorId }) } });
   const document = await tx.checklistDocument.create({ data: { instanceId: instance.id, version: content.documentVersion, content: json(content), sha256: digest(content), createdById: actorId } });
   await tx.checklistEvent.create({ data: { instanceId: instance.id, action: approved ? "APPROVED" : "SUBMITTED", reason: approved ? "تأیید مستقل چک‌لیست همراه مرحله" : "ثبت سند نسخه‌دار چک‌لیست همراه ارسال مرحله", before: json({ revision: instance.revision }), after: json({ documentId: document.id, version: document.version, sha256: document.sha256 }), createdById: actorId } });
-}
-
-// A pre-existing submitted PDF stays immutable. Directly completing that attempt
-// adds a new performer-completed version without inventing a second signature.
-export async function completeSubmittedChecklist(tx: Tx, step: WorkflowStep, actorId: string) {
-  const binding=await tx.checklistBinding.findUnique({where:{stepId:step.id}});if(!binding)return;
-  const instance=await tx.checklistInstance.findUniqueOrThrow({where:{bindingId_attempt:{bindingId:binding.id,attempt:step.attempt}}});
-  const original=await tx.checklistDocument.findFirstOrThrow({where:{instanceId:instance.id,version:1}});
-  const content:DocumentContent={...(original.content as unknown as DocumentContent),documentVersion:2,completionMode:"DIRECT",approver:null};
-  const document=await tx.checklistDocument.create({data:{instanceId:instance.id,version:2,content:json(content),sha256:digest(content),createdById:actorId}});
-  await tx.checklistEvent.create({data:{instanceId:instance.id,action:"COMPLETED",reason:"تکمیل مستقیم تلاش ارسال‌شده توسط انجام‌دهنده",before:json({documentId:original.id,sha256:original.sha256}),after:json({documentId:document.id,version:2,sha256:document.sha256}),createdById:actorId}});
 }
 

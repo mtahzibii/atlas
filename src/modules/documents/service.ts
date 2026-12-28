@@ -1,3 +1,5 @@
+import { configuredProductFilter } from "@/modules/catalog/retirement";
+import { paginationSchema } from "@/lib/pagination";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { AppError } from "@/lib/http";
@@ -9,7 +11,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { linkSchema, normalizeSearch, reason } from "./policy";
 const person = { id: true, displayName: true };
 export const versionInclude = { createdBy: { select: person }, document: { include: { versions: { orderBy: { version: "desc" as const } } } } };
-export const linkInclude = { removal: { include: { createdBy: { select: person } } }, version: { include: versionInclude }, createdBy: { select: person }, productModel: { select: { id: true, partNumber: true } }, unit: { select: { id: true, identifier: true } }, step: { select: { id: true, key: true, attempt: true, run: { select: { cycle: true, unit: { select: { id: true, identifier: true } } } } } } };
+export const linkInclude = { removal: { include: { createdBy: { select: person } } }, version: { include: versionInclude }, createdBy: { select: person }, productModel: { select: { id: true, partNumber: true } }, unit: { select: { id: true, identifier: true, identifierSequence: true } }, step: { select: { id: true, key: true, attempt: true, run: { select: { cycle: true, unit: { select: { id: true, identifier: true, identifierSequence: true } } } } } } };
 export async function writableStep(tx: Prisma.TransactionClient, actorId: string, id: string, stepRev: number, unitRev: number, guideOnly = false) {
   const data = await stepRecord(tx, id, stepRev, unitRev), actor = await workflowActor(tx, actorId);
   const own = actor.permissions.includes("workflow.execute") && data.step.performedById === actorId && canRole(actor.roles, data.definition.executorRoles) && data.step.status === "IN_PROGRESS";
@@ -18,16 +20,16 @@ export async function writableStep(tx: Prisma.TransactionClient, actorId: string
   return data;
 }
 export async function documentList(input: unknown) {
-  const actor = await requireActor(), f = z.object({ q: z.string().trim().max(100).regex(/^[^\x00]*$/).default(""), page: z.coerce.number().int().min(1).max(100000).default(1) }).parse(input), db = getDb();
+  const actor = await requireActor(), f = z.object({ q: z.string().trim().max(100).regex(/^[^\x00]*$/).default(""), ...paginationSchema.shape }).parse(input), db = getDb();
   const q = normalizeSearch(f.q), matches = q ? await db.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT d.id FROM "Document" d WHERE atlas_search_match(d.title,${q}) OR EXISTS(SELECT 1 FROM "DocumentVersion" v WHERE v."documentId"=d.id AND atlas_search_match(concat_ws(' ',v.title,v.name,v.description),${q}))`) : [];
   const where: Prisma.DocumentWhereInput = q ? { id: { in: matches.map(r => r.id) } } : {};
-  const [total, items] = await db.$transaction([db.document.count({ where }), db.document.findMany({ where, include: { versions: { orderBy: { version: "desc" }, include: { createdBy: { select: person } } } }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: (f.page - 1) * 25, take: 25 })]);
+  const [total, items] = await db.$transaction([db.document.count({ where }), db.document.findMany({ where, include: { versions: { orderBy: { version: "desc" }, include: { createdBy: { select: person } } } }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: (f.page - 1) * f.pageSize, take: f.pageSize })]);
   return { total, items, page: f.page, canManage: actor.permissions.includes("documents.manage") };
 }
 export async function documentDetail(id: string) { await requireActor(); z.string().uuid().parse(id); const row = await getDb().document.findUnique({ where: { id }, include: { versions: { orderBy: { version: "desc" }, include: { createdBy: { select: person }, links: { include: linkInclude } } } } }); if (!row) throw new AppError("سند پیدا نشد.", 404); return row; }
 export async function documentOptions(q: string) {
   await requireActor("documents.manage"); z.string().max(100).parse(q); const db = getDb();
-  const [products, units, templates] = await Promise.all([db.productModel.findMany({ where: { active: true }, select: { id: true, partNumber: true, name: true, family: true } }), q.length >= 2 ? db.productionUnit.findMany({ where: { identifier: { contains: q, mode: "insensitive" } }, select: { id: true, identifier: true, revision: true }, take: 25 }) : [], db.workflowTemplate.findMany({ select: { steps: true }, orderBy: { version: "asc" } })]);
+  const [products, units, templates] = await Promise.all([db.productModel.findMany({ where: { active: true, ...await configuredProductFilter(db) }, select: { id: true, partNumber: true, name: true, family: true } }), q.length >= 2 ? db.productionUnit.findMany({ where: { identifier: { contains: q, mode: "insensitive" } }, select: { id: true, identifier: true, identifierSequence: true, revision: true }, take: 25 }) : [], db.workflowTemplate.findMany({ select: { steps: true }, orderBy: { version: "asc" } })]);
   const steps = [...new Map(templates.flatMap(t => (t.steps as unknown as { key: string; title: string }[]).map(s => [s.key, s] as const))).values()];
   return { products, units, steps };
 }

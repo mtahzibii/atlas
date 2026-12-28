@@ -1,9 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { assertEntry, assertWritable, basePlan, extraRowKey, installSchema, modelAllowed, planSchema, type PlanRow } from "../src/modules/assembly/policy";
+import {modelDisplay,exactLomModel} from "../src/modules/assembly/model-display";
 const categoryId = randomUUID(), model = { id: randomUUID(), categoryId }, alternate = { id: randomUUID(), categoryId };
 const row: PlanRow = { key: "bom-0", categoryId, partModelId: model.id, quantity: 4, optional: false, variable: false, alternativeIds: [alternate.id], notes: "", categoryName: "RAM", serialPolicy: "REQUIRED", requiresTest: true, partName: "DDR4", partNumber: "RAM-01", alternatives: [] };
 const entry = { rowKey: row.key, slot: 0, partModelId: model.id, serial: "SERIAL-1" };
+describe("LOM model display",()=>{
+  const spec="Broadcom 9361 Raid Controller";
+  const raid={...row,variable:true,partModelId:null,partName:"",partNumber:"",notes:spec+" · توضیح"};
+  const catalog={...model,name:spec,partNumber:"9361"};
+  it("uses the PBH-050 technical specification without editorial notes",()=>{
+    expect(modelDisplay(raid)).toEqual({name:spec,number:"—"});
+    expect(modelDisplay(row).name).toBe("DDR4");
+    expect(modelDisplay(raid,{partName:"Installed",partNumber:"8i"})).toEqual({name:"Installed",number:"8i"});
+  });
+  it("only preselects a unique exact model from the same category",()=>{
+    expect(exactLomModel(raid,[catalog])).toBe(catalog);
+    expect(exactLomModel(raid,[catalog,{...catalog,id:alternate.id}])).toBeUndefined();
+    expect(exactLomModel(raid,[{...catalog,name:spec+" 8i"},{...catalog,categoryId:"other"}])).toBeUndefined();
+  });
+});
 describe("M5 slot and serial policies", () => {
   it("generates valid distinct addition keys without requiring a secure-origin randomUUID", () => { const key = extraRowKey(); expect(key).toMatch(/^extra-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/); expect(extraRowKey()).not.toBe(key); expect(planSchema.safeParse({ expectedRevision: 0, rows: [{ ...row, key }], reason: "add a part" }).success).toBe(true); });
   it("retains immutable BOM rows while assigning stable slot keys", () => { const plan = basePlan([row]); expect(plan[0].key).toBe("bom-0"); plan[0].quantity = 8; expect(row.quantity).toBe(4); });

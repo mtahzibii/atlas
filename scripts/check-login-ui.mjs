@@ -31,11 +31,33 @@ try {
     await expect(brand.locator('.login-brand-letter')).toHaveCSS('animation-duration','1.8s');
     await expect(brand.locator('.login-brand-orbit').first()).toHaveCSS('animation-iteration-count','infinite');
     await expect(brand.locator('.login-brand-orbit-reverse')).toHaveCSS('animation-direction','reverse');
+    for(const marker of await brand.locator('.login-brand-orbit > span').all()) {
+      const start = await marker.boundingBox();
+      await expect.poll(async () => {
+        const current = await marker.boundingBox();
+        return Math.hypot(current.x - start.x, current.y - start.y);
+      }).toBeGreaterThan(5);
+    }
     await expect(brand.locator('.login-brand-glow')).toHaveCSS('animation-iteration-count','infinite');
     await page.emulateMedia({reducedMotion:'reduce'});
     await expect(page.getByRole('button',{name:'ورود به سامانه'})).toBeVisible();
     const a=await form.boundingBox(),b=await brand.boundingBox();
-    if (name === 'desktop') { expect(a.x).toBeGreaterThan(b.x); expect(Math.abs(a.y-b.y)).toBeLessThan(1); } else { expect(b.y).toBeLessThan(a.y); }
+    if (name === 'desktop') { expect(a.x).toBeGreaterThan(b.x); expect(Math.abs(a.y-b.y)).toBeLessThan(1); } else { expect(b.y).toBeGreaterThanOrEqual(a.y+a.height); }
+    const footer=page.getByRole('contentinfo');
+    await expect(footer).toContainText('© ۱۴۰۵ شرکت پردازش و ذخیره‌سازی سریع داده. تمامی حقوق محفوظ است.');
+    await expect(footer).toHaveCSS('text-align', 'center');
+    const footerBox=await footer.boundingBox();
+    const bottom = Math.max(viewport.height, await page.evaluate(() => document.documentElement.scrollHeight));
+    if (name === 'desktop') {
+      expect(Math.abs(footerBox.x-a.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(footerBox.width-a.width)).toBeLessThanOrEqual(1);
+      expect(footerBox.y).toBeGreaterThanOrEqual(a.y+a.height-1);
+      expect(b.x).toBe(0);
+      expect(Math.abs(b.y+b.height-bottom)).toBeLessThanOrEqual(1);
+    } else {
+      expect(footerBox.y).toBeGreaterThanOrEqual(b.y+b.height-1);
+    }
+    expect(Math.abs(footerBox.y+footerBox.height-bottom)).toBeLessThanOrEqual(1);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     const passwordBox=await page.getByLabel('رمز عبور',{exact:true}).boundingBox(), eyeBox=await page.getByRole('button',{name:'نمایش رمز'}).boundingBox(); expect(eyeBox.x).toBeGreaterThan(passwordBox.x+passwordBox.width/2); expect(eyeBox.x+eyeBox.width).toBeLessThanOrEqual(passwordBox.x+passwordBox.width); await page.getByLabel('رمز عبور',{exact:true}).fill('test'); await page.getByRole('button',{name:'نمایش رمز'}).click(); await expect(page.getByLabel('رمز عبور',{exact:true})).toHaveAttribute('type','text');
     await page.getByLabel('رمز عبور',{exact:true}).clear(); await page.getByRole('button',{name:'پنهان کردن رمز'}).click();

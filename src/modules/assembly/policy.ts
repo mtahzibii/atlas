@@ -1,23 +1,23 @@
 import { z } from "zod";
 import { serialSchema } from "../tested-parts/policy";
-import type { BomSnapshotRow } from "@/modules/catalog/schemas";
+import { partNumberSchema, type BomSnapshotRow } from "@/modules/catalog/schemas";
 
-export type PlanRow = BomSnapshotRow & { key: string };
+export type PlanRow = BomSnapshotRow & { key: string; node?:import("./nodes").PartNode; manualPartNumber?: string };
 export const revision = z.number().int().min(0);
 const rowKey = z.string().regex(/^(bom-\d+|extra-[0-9a-f-]{36})$/);
 export const dispositions = ["REMOVED", "FREE", "DEFECTIVE", "QUARANTINE"] as const;
 export const dispositionNames: Record<string, string> = { REMOVED: "خارج‌شده؛ نیازمند بررسی", FREE: "سالم و آزاد", DEFECTIVE: "معیوب", QUARANTINE: "قرنطینه" };
 export const replacementReasons = ["FAILURE", "UPGRADE", "CUSTOMER_REQUEST", "SCAN_CORRECTION", "OTHER"] as const;
 export const reasonNames: Record<string, string> = { FAILURE: "خرابی", UPGRADE: "ارتقا", CUSTOMER_REQUEST: "درخواست مشتری", SCAN_CORRECTION: "اصلاح اسکن", OTHER: "سایر" };
-export const entrySchema = z.object({ rowKey, slot: z.number().int().min(0).max(9999), partModelId: z.string().uuid(), serial: z.union([z.literal(""), serialSchema]).default("") });
-export const installSchema = z.object({ expectedRevision: revision, entries: z.array(entrySchema).max(500), completeStage: z.boolean().default(false), reason: z.string().trim().min(3).max(3000).default("ثبت اولیه قطعات دستگاه") }).superRefine((value, context) => {
-  if (!value.entries.length && !value.completeStage) context.addIssue({code:"custom",path:["entries"],message:"حداقل یک قطعه انتخاب کنید."});
+export const entrySchema = z.object({ node:z.enum(["A","B","shared","unknown"]).optional(), rowKey, slot: z.number().int().min(0).max(9999), partModelId: z.string().uuid(), serial: z.union([z.literal(""), serialSchema]).default("") });
+export const installSchema = z.object({ managerApproval:z.boolean().optional(), draftId:z.string().uuid().optional(), expectedRevision: revision, entries: z.array(entrySchema).max(500), completeStage: z.boolean().default(false), reason: z.string().trim().min(3).max(3000).default("ثبت اولیه قطعات دستگاه") }).superRefine((value, context) => {
+  if (!value.entries.length && !value.completeStage && !value.draftId) context.addIssue({code:"custom",path:["entries"],message:"حداقل یک قطعه انتخاب کنید."});
   const slots = new Set<string>(), serials = new Set<string>();
   value.entries.forEach((e, i) => { const key = `${e.rowKey}:${e.slot}`; if (slots.has(key) || e.serial && serials.has(e.serial)) context.addIssue({ code: "custom", path: ["entries", i], message: "سریال یا جایگاه در همین ثبت تکراری است." }); slots.add(key); if (e.serial) serials.add(e.serial); });
 });
-export const changeSchema = z.object({ expectedRevision: revision, action: z.enum(["CORRECT", "REPLACE", "REMOVE"]), partModelId: z.string().uuid().optional(), serial: z.union([z.literal(""), serialSchema]).default(""), reasonCode: z.enum(replacementReasons), reason: z.string().trim().min(3).max(3000), disposition: z.enum(dispositions).default("REMOVED") });
-export const planRowSchema = z.object({ key: rowKey, categoryId: z.string().uuid(), partModelId: z.string().uuid().nullable(), quantity: z.number().int().min(0).max(10000), optional: z.boolean(), variable: z.boolean(), alternativeIds: z.array(z.string().uuid()).max(100).default([]), notes: z.string().trim().max(3000).default("") });
-export const planSchema = z.object({ expectedRevision: revision, rows: z.array(planRowSchema).min(1).max(300), reason: z.string().trim().min(3).max(3000), approve: z.boolean().default(false) }).refine(v => new Set(v.rows.map(r => r.key)).size === v.rows.length, "کلید ردیف‌های لیست قطعات تکراری است.");
+export const changeSchema = z.object({ managerApproval:z.boolean().default(false), expectedRevision: revision, action: z.enum(["CORRECT", "REPLACE", "REMOVE"]), partModelId: z.string().uuid().optional(), serial: z.union([z.literal(""), serialSchema]).default(""), reasonCode: z.enum(replacementReasons), reason: z.string().trim().min(3).max(3000), disposition: z.enum(dispositions).default("REMOVED") });
+export const planRowSchema = z.object({ node:z.enum(["A","B","shared","unknown"]).optional(), key: rowKey, categoryId: z.string().uuid(), partModelId: z.string().uuid().nullable(), manualPartNumber: partNumberSchema.optional(), quantity: z.number().int().min(0).max(10000), optional: z.boolean(), variable: z.boolean(), alternativeIds: z.array(z.string().uuid()).max(100).default([]), notes: z.string().trim().max(3000).default("") }).refine(row => !row.manualPartNumber || row.variable && !row.partModelId, "مدل دستی فقط برای ردیف متغیر قابل ثبت است.");
+export const planSchema = z.object({ draft:z.boolean().optional(), expectedRevision: revision, rows: z.array(planRowSchema).max(300), reason: z.string().trim().min(3).max(3000), approve: z.boolean().default(false) }).refine(v => new Set(v.rows.map(r => r.key)).size === v.rows.length, "کلید ردیف‌های لیست قطعات تکراری است.");
 export const decisionSchema = z.object({ expectedRevision: revision, decision: z.enum(["APPROVE", "REJECT"]), note: z.string().trim().min(3).max(3000) });
 export function basePlan(rows: BomSnapshotRow[]): PlanRow[] { return rows.map((r, i) => ({ ...r, key: `bom-${i}` })); }
 // getRandomValues also works on a LAN HTTP origin where randomUUID may be unavailable.

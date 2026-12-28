@@ -26,10 +26,10 @@ export default defineConfig({
   webServer: {
     // Test a fixed compiled application; dev recompilation/HMR can invalidate
     // Webpack route runtimes while the suite is loading other routes.
-    command: development ? `npm run dev -- --port ${port}` : `npm run build && npm run start -- --port ${port}`,
+    command: process.env.ATLAS_E2E_PREBUILT==="1" && !development ? `npm run start -- --port ${port}` : development ? `npm run dev -- --port ${port}` : `npm run build && npm run start -- --port ${port}`,
     url: baseURL,
     env: { ATLAS_E2E: "1", ATLAS_E2E_PORT:String(port), NODE_ENV: development ? "development" : "production" },
     reuseExistingServer: false,
-    timeout: development ? 120000 : 360000,
+    timeout: development ? 120000 : 600000,
   },
 });

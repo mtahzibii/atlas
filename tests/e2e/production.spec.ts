@@ -1,6 +1,8 @@
+import { pickOption } from "./pick-option";
 import { randomUUID, createHash } from "node:crypto";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import pg from "pg";
+import ExcelJS from "exceljs";
 async function login(request: APIRequestContext, username = process.env.SEED_ADMIN_USERNAME!, password = process.env.SEED_ADMIN_PASSWORD!) { const r = await request.post("/api/auth/login", { data: { username, password } }); expect(r.status(), await r.text()).toBe(200); }
 async function post(request: APIRequestContext, path: string, data: unknown, status = 201) { const response = await request.post(path, { data }); expect(response.status(), await response.text()).toBe(status); return response.json(); }
 async function fixture(request: APIRequestContext, tag: string) {
@@ -39,6 +41,123 @@ test("@db transfer and allocation preserve original order and allow empty orders
   expect((await (await request.get("/api/production/orders/"+target.id)).json()).units).toHaveLength(1);
 });
 
+test("@db order cancellation requires a destination for every device", async ({ page }) => {
+  test.setTimeout(180000);
+  await login(page.request, "manager", process.env.SEED_DEMO_PASSWORD!);
+  const f = await fixture(page.request, randomUUID().slice(0, 8).toUpperCase());
+  const order = await create(page.request, {
+    customerId: f.customerA.id, purposeId: f.purpose.id,
+    lines: [{ productModelId: f.dpe.id, bomVersionId: f.dpeBom.id, quantity: 2 }],
+  });
+  const destination = await create(page.request, {
+    customerId: f.customerB.id, purposeId: f.purpose.id,
+    lines: [{ productModelId: f.dpe.id, bomVersionId: f.dpeBom.id }],
+  });
+  const customerWithoutOrders = await post(page.request, "/api/catalog/customers", {
+    name: `Customer without orders ${randomUUID()}`, active: true,
+  });
+  const path = `/api/production/orders/${order.id}`;
+  const before = await (await page.request.get(path)).json();
+  const cancel = { action: "CANCEL", expectedRevision: before.revision, reason: "لغو به درخواست مشتری", confirmCancellation: true };
+  await post(page.request, `${path}/actions`, {
+    ...cancel, allocations: [{ unitId: order.units[0].id, purposeId: f.preproduction.id }],
+  }, 400);
+  const unchanged = await (await page.request.get(path)).json();
+  expect(unchanged.status).toBe("WAITING");
+  expect(unchanged.units).toHaveLength(2);
+  expect(unchanged.revision).toBe(before.revision);
+
+  await page.goto(`/orders/${order.id}`);
+  await pickOption(page.getByLabel("انتخاب عملیات"), "CANCEL");
+  await page.getByLabel("دلیل عملیات").fill(cancel.reason);
+  await page.getByLabel("لغو سفارش و تخصیص دستگاه‌ها را تأیید می‌کنم").check();
+  const submit = page.getByRole("button", { name: "ثبت لغو سفارش" });
+  await expect(submit).toBeDisabled();
+  const [internalUnit, movedUnit] = order.units;
+  await pickOption(page.getByLabel(`مقصد دستگاه ${internalUnit.identifier}`), f.preproduction.id);
+  await pickOption(page.getByLabel(`مقصد دستگاه ${movedUnit.identifier}`), { label: "تخصیص به مشتری دیگر" });
+  const customerSelect = page.getByRole("combobox", { name: `مشتری جدید برای ${movedUnit.identifier}`, exact: true });
+  const orderSelect = page.getByLabel(`سفارش مشتری برای ${movedUnit.identifier}`);
+  await customerSelect.click();
+  await page.locator(`[role="option"][data-value="${customerWithoutOrders.id}"]`).click();
+  await expect(page.getByText("این مشتری سفارش تولید قابل انتخاب ندارد. ابتدا برای او سفارش تولید ایجاد کنید.")).toBeVisible();
+  await expect(orderSelect).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  await customerSelect.click();
+  await page.locator(`[role="option"][data-value="${f.customerB.id}"]`).click();
+  await pickOption(orderSelect, destination.id);
+  await expect(submit).toBeEnabled();
+  const completed = page.waitForResponse(response => response.url().endsWith(`${path}/actions`) && response.request().method() === "POST");
+  await submit.click();
+  expect((await completed).status()).toBe(200);
+  const after = await (await page.request.get(path)).json();
+  expect(after.status).toBe("CANCELLED");
+  expect(after.units).toHaveLength(0);
+  for (const [index, unit] of order.units.entries()) {
+    const saved = await (await page.request.get(`/api/production/units/${unit.id}`)).json();
+    const assignment = index === 0
+      ? { currentOrderId: null, customerId: null, purposeId: f.preproduction.id }
+      : { currentOrderId: destination.id, customerId: f.customerB.id, purposeId: f.purpose.id };
+    expect(saved).toMatchObject({ orderId: order.id, status: "WAITING", ...assignment });
+    expect(saved.events).toEqual(expect.arrayContaining([expect.objectContaining({ action: index === 0 ? "ALLOCATE" : "TRANSFER" })]));
+  }
+  expect((await (await page.request.get(`/api/production/orders?status=CANCELLED&q=${encodeURIComponent(order.number)}`)).json()).items)
+    .toEqual(expect.arrayContaining([expect.objectContaining({ id: order.id, status: "CANCELLED" })]));
+
+  await page.goto(`/units/${internalUnit.id}?tab=operations`);
+  await pickOption(page.getByLabel("وضعیت جدید",{exact:true}), "TRANSFER");
+  await page.getByRole("combobox", { name: "مشتری جدید", exact: true }).click();
+  await page.locator(`[role="option"][data-value="${f.customerB.id}"]`).click();
+  await pickOption(page.getByLabel("سفارش مشتری"), destination.id);
+  await page.getByLabel("دلیل عملیات").fill("تخصیص به سفارش مشتری مقصد");
+  const unitPath = `/api/production/units/${internalUnit.id}`;
+  const transferred = page.waitForResponse(response => response.url().endsWith(`${unitPath}/actions`) && response.request().method() === "POST");
+  await page.getByRole("button", { name: "ثبت تغییر وضعیت", exact: true }).click();
+  expect((await transferred).status()).toBe(200);
+  expect(await (await page.request.get(unitPath)).json()).toMatchObject({ currentOrderId: destination.id, customerId: f.customerB.id });
+});
+
+test("@db customers: filter directory and open related orders and devices", async ({ page }) => {
+  await login(page.request, "manager", process.env.SEED_DEMO_PASSWORD!);
+  const f = await fixture(page.request, randomUUID().slice(0, 8).toUpperCase());
+  const draft = { purposeId: f.purpose.id, lines: [{ productModelId: f.dpe.id, bomVersionId: f.dpeBom.id }] };
+  const order = await create(page.request, { ...draft, customerId: f.customerA.id });
+  const otherOrder = await create(page.request, { ...draft, customerId: f.customerB.id });
+
+  await page.goto("/customers");
+  await page.getByLabel("جستجوی مشتری").fill(f.customerA.code);
+  await expect(page.getByLabel("وضعیت مشتری")).toHaveCount(0);
+  await expect(page.getByRole("columnheader",{name:"وضعیت",exact:true})).toHaveCount(0);
+  await page.getByRole("button", { name: "اعمال فیلتر" }).click();
+  const excelLink = page.getByRole("link", { name: "خروجی Excel" });
+  const pdfLink = page.getByRole("link", { name: "خروجی PDF" });
+  for (const link of [excelLink, pdfLink]) {
+    await expect(link).not.toHaveAttribute("href", /status=/);
+    await expect(link).toHaveAttribute("href", new RegExp(`q=${f.customerA.code}`));
+  }
+  const excelResponse = await page.request.get((await excelLink.getAttribute("href"))!);
+  expect(excelResponse.ok()).toBe(true);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await excelResponse.body() as unknown as Parameters<typeof workbook.xlsx.load>[0]);
+  expect(workbook.worksheets[0].rowCount).toBe(5);
+  expect(workbook.worksheets[0].getCell("A5").text).toBe(f.customerA.name);
+  const pdfResponse = await page.request.get((await pdfLink.getAttribute("href"))!);
+  expect(pdfResponse.ok(), await pdfResponse.text().then(text => text.slice(0, 100))).toBe(true);
+  expect((await pdfResponse.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  await page.getByRole("link", { name: `مشاهده جزییات مشتری ${f.customerA.name}` }).click();
+  await expect(page.getByRole("heading", { name: f.customerA.name })).toBeVisible();
+  const orders = page.getByRole("table", { name: "سفارش‌های تولید" });
+  await expect(orders.locator(`a[href^="/orders/${order.id}?returnTo="]`)).toBeVisible();
+  await expect(orders.locator(`a[href^="/orders/${otherOrder.id}"]`)).toHaveCount(0);
+  const related = page.getByRole("navigation", { name: "اطلاعات مرتبط با مشتری" });
+  await related.getByRole("link", { name: /دستگاه‌ها/ }).click();
+  const units = page.getByRole("table", { name: "دستگاه‌های مشتری" });
+  await expect(units.locator(`a[href^="/units/${order.units[0].id}?returnTo="]`)).toBeVisible();
+  await expect(units.locator(`a[href^="/units/${otherOrder.units[0].id}"]`)).toHaveCount(0);
+  await related.getByRole("link", { name: /LOM اختصاصی/ }).click();
+  await expect(page.getByText("نسخه LOM اختصاصی برای این مشتری ثبت نشده است.")).toBeVisible();
+});
+
 test("@db M4: read access and production manager/operator permissions", async ({ request }) => {
   for (const route of ["options", "orders", "units", `boms/${randomUUID()}`]) expect((await request.get(`/api/production/${route}`)).status()).toBe(401);
   await login(request, "software", process.env.SEED_DEMO_PASSWORD!);
@@ -66,22 +185,29 @@ test("@db ORD/UNIT: manager wizard, same-order DAE, order forms, snapshots and p
   await expect(page.locator(".atlas-order-form").locator("label").filter({hasText:"هدف تولید"})).toHaveCSS("font-size","12px");
   await expect(page.getByLabel("هدف تولید", { exact: true })).toHaveCSS("font-size","13px");
   await expect(page.getByLabel("نام مشتری", { exact: true })).toHaveCount(0);
-  await page.getByLabel("هدف تولید", { exact: true }).selectOption(f.purpose.id);
+  await pickOption(page.getByLabel("هدف تولید", { exact: true }), f.purpose.id);
   await page.getByRole("combobox",{name:"نام مشتری",exact:true}).click();await page.getByRole("searchbox",{name:"جستجو در نام مشتری",exact:true}).fill(f.customerA.name);await page.locator('[role="option"][data-value="'+f.customerA.id+'"]').click();
-  await page.getByLabel("هدف تولید", { exact: true }).selectOption(f.preproduction.id); await expect(page.getByLabel("نام مشتری", { exact: true })).toHaveCount(0);
-  await page.getByLabel("هدف تولید", { exact: true }).selectOption(f.purpose.id); await page.getByRole("combobox",{name:"نام مشتری",exact:true}).click();await page.locator('[role="option"][data-value="'+f.customerA.id+'"]').click();
-  await page.getByLabel("نوع محصول", { exact: true }).nth(0).selectOption("SAB-HB");
-  await page.getByLabel("مدل محصول", { exact: true }).nth(0).selectOption(f.dpe.id); await page.getByLabel("LOM", { exact: true }).nth(0).selectOption(f.dpeBom.id);
-  await expect(page.getByRole("region", { name: "لیست قطعات مدل انتخاب‌شده" }).nth(0)).toContainText(f.part.partNumber);
-  for(const index of [1,2]){await page.getByRole("button",{name:"افزودن دستگاه",exact:true}).click();await page.getByLabel("نوع محصول",{exact:true}).nth(index).selectOption("Enclosure");await page.getByLabel("مدل محصول",{exact:true}).nth(index).selectOption(f.dae.id);await page.getByLabel("LOM",{exact:true}).nth(index).selectOption(f.daeBom.id);await page.getByLabel("والد DAE دستگاه "+(index+1),{exact:true}).selectOption("line:0:0");}
+  await pickOption(page.getByLabel("هدف تولید", { exact: true }), f.preproduction.id); await expect(page.getByLabel("نام مشتری", { exact: true })).toHaveCount(0);
+  await pickOption(page.getByLabel("هدف تولید", { exact: true }), f.purpose.id); await page.getByRole("combobox",{name:"نام مشتری",exact:true}).click();await page.locator('[role="option"][data-value="'+f.customerA.id+'"]').click();
   await page.getByRole("button", { name: "انتخاب تاریخ تحویل مورد انتظار", exact: true }).click(); await expect(page.getByRole("dialog")).toBeVisible(); await page.getByRole("button", { name: "امروز", exact: true }).click(); await expect(page.getByRole("dialog")).not.toBeVisible();
+  await expect(page.getByLabel("شماره سفارش تولید",{exact:true})).toHaveCount(0);
+  await page.getByRole("checkbox",{name:"آیا فرم سفارش تولید وجود دارد؟"}).check();
+  const formNumber="QA-"+Date.now();
+  await page.getByLabel("شماره سفارش تولید",{exact:true}).fill(formNumber);
   const file = Buffer.from("%PDF-1.7\nM4 order form\n"); await page.getByLabel("فرم سفارش تولید", { exact: true }).setInputFiles({ name: "order.pdf", mimeType: "application/pdf", buffer: file });
-  await page.getByRole("button", { name: "مرحله بعد", exact: true }).click(); await expect(page.getByLabel("مشخصات سفارش و شناسه‌های پیشنهادی را تأیید می‌کنم", { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "پیش‌نمایش سفارش", exact: true })).toBeVisible();
-  await expect(page.getByText(f.customerA.name, { exact: true })).toBeVisible();
-  await expect(page.getByText("order.pdf", { exact: false })).toBeVisible(); await expect(page.getByRole("link",{name:"مشاهده",exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"ادامه و تعیین دستگاه",exact:true}).click();
+  await pickOption(page.getByLabel("نوع محصول", { exact: true }).nth(0), "SAB-HB");
+  await pickOption(page.getByLabel("مدل محصول", { exact: true }).nth(0), f.dpe.id); await pickOption(page.getByLabel("نسخه LOM", { exact: true }).nth(0), f.dpeBom.id);
+  await expect(page.getByRole("region", { name: "لیست قطعات مدل انتخاب‌شده" }).nth(0)).toContainText(f.part.partNumber);
+  for(const index of [1,2]){await page.getByRole("button",{name:"افزودن دستگاه",exact:true}).click();await pickOption(page.getByLabel("نوع محصول",{exact:true}).nth(index), "Enclosure");await pickOption(page.getByLabel("مدل محصول",{exact:true}).nth(index), f.dae.id);await pickOption(page.getByLabel("نسخه LOM",{exact:true}).nth(index), f.daeBom.id);await pickOption(page.getByLabel("والد DAE دستگاه "+(index+1),{exact:true}), "line:0:0");}
+  for(const button of await page.getByRole("button",{name:/استفاده از پیشنهاد/}).all()) await button.click();
+  await page.getByRole("button", { name: "بازبینی سفارش", exact: true }).click(); await expect(page.getByText(formNumber,{exact:true})).toBeVisible(); await expect(page.getByLabel("مشخصات سفارش و شناسه‌های پیشنهادی را تأیید می‌کنم", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "بازبینی و ثبت", exact: true })).toBeVisible();
+  await expect(page.getByText("مشخصات مشتری", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("order.pdf", { exact: false })).toHaveCount(0); await expect(page.getByRole("link",{name:"مشاهده",exact:true})).toBeVisible();
   const identifiers = (await page.locator("[data-device-identifier]").allTextContents()).map(s => s.trim()); expect(identifiers).toHaveLength(3);
-  const sequence = identifiers.map(s => Number(s.split("-").at(-1))); expect(sequence).toEqual([sequence[0], sequence[0] + 1, sequence[0] + 2]);
+  for(const dae of identifiers.slice(1)) expect(dae.split("_DPE_")[1]).toBe(identifiers[0]);
+  const sequence = identifiers.map(s => Number(s.split("_DPE_")[0].split("-").at(-1))); expect(sequence).toEqual([sequence[0], sequence[0] + 1, sequence[0] + 2]);
   expect((await (await page.request.get(`/api/production/orders?q=${identifiers[0]}`)).json()).total).toBe(0);
   await page.getByLabel("مشخصات سفارش و شناسه‌های پیشنهادی را تأیید می‌کنم", { exact: true }).check(); const gap = page.getByLabel("هشدار فاصله در شماره‌ها را بررسی و تأیید کردم", { exact: true }); if (await gap.count()) await gap.check();
   const createdResponse = page.waitForResponse(r => new URL(r.url()).pathname === "/api/production/orders" && r.request().method() === "POST");
@@ -104,16 +230,42 @@ test("@db ORD/UNIT: manager wizard, same-order DAE, order forms, snapshots and p
   await expect(history).toHaveJSProperty("open",false);
   const download = await page.request.get(`/api/production/files/${order.files[0].id}`); expect(await download.body()).toEqual(file); expect(order.files[0].sha256).toBe(createHash("sha256").update(file).digest("hex"));
   const dpe = order.units.find((u: { unitType: string }) => u.unitType === "DPE");
-  await page.goto(`/units/${dpe.id}`); await expect(page.getByRole("heading", { name: dpe.identifier, exact: true })).toBeVisible(); await expect(page.getByRole("link", { name: /^E[12] · EN-/ })).toHaveCount(2);
-  await page.getByLabel("IPMI IP", { exact: true }).fill("192.0.2.10"); await page.getByLabel("IP داخلی", { exact: true }).fill("2001:db8::10"); await expect(page.getByLabel("دلیل ویرایش مشخصات", { exact: true })).toHaveCount(0);
+  await page.goto(`/units/${dpe.id}`); await expect(page.getByRole("heading", { name: `SAB-HB (PBH-M4-${tag})`, exact: true })).toBeVisible();
+  const expansions = order.units.filter((u: { unitType: string }) => u.unitType === "DAE");
+  expect(expansions).toHaveLength(2);
+  expect(new Set(order.units.map((u: { identifierSequence: number }) => u.identifierSequence)).size).toBe(3);
+  for (const child of expansions) {
+    const number = new Intl.NumberFormat("fa-IR",{useGrouping:false}).format(child.identifierSequence);
+    await expect(page.getByRole("link", {name: "شناسه تولید " + number + " · اتصال E" + child.expansionNumber, exact:true})).toHaveAttribute("href", "/units/" + child.id);
+  }
+  await page.getByRole("button",{name:"ویرایش",exact:true}).click();
+  const firstOctet = page.getByLabel("IPMI، بخش 1", { exact: true });
+  await firstOctet.pressSequentially("256");
+  await expect(firstOctet).toHaveValue("256");
+  await expect(firstOctet).toHaveAttribute("aria-invalid", "true");
+  await expect(firstOctet).toBeFocused();
+  await expect.poll(() => firstOctet.evaluate((input: HTMLInputElement) => input.validity.patternMismatch)).toBe(true);
+  expect(await page.getByLabel("IPMI، بخش 2", { exact: true }).evaluate((input: HTMLInputElement) => input.validity.valueMissing)).toBe(true);
+  await firstOctet.fill("192");
+  await expect(page.getByLabel("IPMI، بخش 2", { exact: true })).toBeFocused();
+  for (const [label, address] of [["IPMI", "192.0.2.10"], ["IP", "198.51.100.10"]]) {
+    for (const [index, octet] of address.split(".").entries()) {
+      await page.getByLabel(`${label}، بخش ${index + 1}`, { exact: true }).fill(octet);
+    }
+  }
+  await expect(page.getByLabel("دلیل ویرایش مشخصات", { exact: true })).toHaveCount(0);
   const changed = page.waitForResponse(r => r.url().endsWith(`/api/production/units/${dpe.id}`) && r.request().method() === "PATCH"); await page.getByRole("button", { name: "ذخیره مشخصات دستگاه", exact: true }).click(); expect((await changed).status()).toBe(200);
-  await page.getByRole("button", { name: "مستندات و تاریخچه", exact: true }).click(); await expect(page.getByText("ویرایش مشخصات دستگاه", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "مستندات و تاریخچه", exact: true }).click();
+  await expect(page.getByRole("navigation", { name: "فهرست مراحل" })).toHaveCount(0);
+  const deviceHistory=page.getByRole("row").filter({hasText:"ویرایش مشخصات دستگاه"});
+  await expect(deviceHistory).toHaveCount(1);
+  await expect(deviceHistory.getByRole("cell",{name:"ویرایش مشخصات",exact:true})).toBeVisible();
   await post(page.request, "/api/catalog/boms", { productModelId: f.dpe.id, expectedLatestVersion: 1, derivedFromId: f.dpeBom.id, reason: "نسخه جدید پس از تولید دستگاه", rows: [{ ...f.rows[0], quantity: 4 }] });
   const original = await (await page.request.get(`/api/production/units/${dpe.id}`)).json(); expect(original.bomVersion.id).toBe(f.dpeBom.id); expect(original.bomVersion.rows[0].quantity).toBe(1);
   await action(page.request, "units", dpe.id, "START"); const started = await (await page.request.get(`/api/production/units/${dpe.id}`)).json(); expect(started.productionStartedAt).toBeTruthy();
   await action(page.request, "orders", orderId, "PAUSE"); const paused = await (await page.request.get(`/api/production/orders/${orderId}`)).json(); expect(paused.status).toBe("PAUSED"); expect(paused.units.every((u: { status: string }) => u.status === "PAUSED")).toBe(true);
   await action(page.request, "orders", orderId, "RESUME"); expect((await (await page.request.get(`/api/production/orders/${orderId}`)).json()).status).toBe("IN_PRODUCTION");
-  await page.reload(); await page.getByRole("button", { name: "قطعات", exact: true }).click(); await expect(page.getByRole("heading", { name: "ثبت سریال قطعات", exact: true })).toBeVisible(); await page.screenshot({ path: testInfo.outputPath("production-unit-bom.png"), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.reload(); await page.getByRole("button", { name: "قطعات", exact: true }).click(); await expect(page.getByRole("heading", { name: "لیست قطعات دستگاه", exact: true })).toBeVisible(); await page.screenshot({ path: testInfo.outputPath("production-unit-bom.png"), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test("@db UNIT-02: concurrent confirmations, immutable identity, counter gaps and cancellation", async ({ request, playwright, baseURL }) => {
@@ -134,7 +286,7 @@ test("@db UNIT-02: concurrent confirmations, immutable identity, counter gaps an
     expect((await request.post("/api/production/orders", { data: gapInput })).status()).toBe(400);
     const second = await post(request, "/api/production/orders", { ...gapInput, acknowledgeGaps: true }); expect(Number(second.units[0].identifier.split("-").at(-1))).toBe(settings.last + 5);
     await expect(sql.query('UPDATE "UnitIdentifierCounter" SET "lastValue"="lastValue"-1 WHERE year=$1', [settings.year])).rejects.toThrow(/cannot decrease/);
-    await action(request, "orders", second.id, "CANCEL", { confirmCancellation: true }); expect((await (await request.get(`/api/production/orders/${second.id}`)).json()).status).toBe("CANCELLED");
+    await action(request, "orders", second.id, "CANCEL", { confirmCancellation: true, allocations: [{ unitId: second.units[0].id, purposeId: f.preproduction.id }] }); expect((await (await request.get(`/api/production/orders/${second.id}`)).json()).status).toBe("CANCELLED");
   } finally { await sql.end(); await admin.dispose(); }
 });
 

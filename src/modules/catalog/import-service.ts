@@ -1,9 +1,11 @@
+import {disabledEditions} from "./editions";
 import type { Prisma } from "@/generated/prisma/client";
 import { getDb } from "@/lib/db";
 import { AppError } from "@/lib/http";
 import { requireActor } from "@/modules/auth/service";
 import { audit } from "@/modules/audit/service";
 import { inspectImport } from "./excel";
+import { retiredIds } from "./retirement";
 import { catalogMutation, contentHash, publishBom } from "./service";
 import { type ImportIssue, type ImportPlan } from "./import-schema";
 import { type BomRowInput } from "./schemas";
@@ -26,6 +28,7 @@ async function conflicts(tx: Pick<Prisma.TransactionClient, "partModel" | "produ
 export async function previewImport(input: unknown) {
   await requireActor("catalog.manage");
   const report = inspectImport(input);
+  if(report.plan.edition && (await disabledEditions(getDb())).includes(report.plan.edition))throw new AppError("نسخه LOM غیرفعال است.",409);
   await conflicts(getDb(), report.plan, report.issues);
   return { ...report, hash: contentHash(report.plan) };
 }
@@ -63,6 +66,7 @@ export async function applyCatalogImport(tx: Prisma.TransactionClient, actorId: 
         await tx.partAlternative.upsert({ where: { fromId_toId: { fromId, toId } }, create: { fromId, toId, createdById: actorId }, update: {} });
       }
     }
+    const removedVersions=await retiredIds(tx,"boms");
     for (const product of report.plan.products.filter(p => !p.skip)) {
       let model = await tx.productModel.findUnique({ where: { partNumber: product.partNumber } });
       if (!model) {
@@ -76,7 +80,8 @@ export async function applyCatalogImport(tx: Prisma.TransactionClient, actorId: 
       const sourceRows = report.plan.rows.filter(r => !r.skip && r.productPartNumber === product.partNumber);
       if (!sourceRows.length) { summary.withoutBom.push(product.partNumber); continue; }
       let rows: BomRowInput[] = sourceRows.map(r => ({ categoryId: categoryIds.get(r.category)!, partModelId: partIds.get(r.partNumber) ?? null, quantity: r.quantity, optional: r.optional, variable: r.variable, alternativeIds: r.alternativePartNumber ? [partIds.get(r.alternativePartNumber)!] : [], notes: r.notes }));
-      const latest = await tx.bomVersion.findFirst({ where: { productModelId: model.id, customerId: null, orderReference: "" }, orderBy: { version: "desc" } });
+      const edition = report.plan.edition;
+      const latest = await tx.bomVersion.findFirst({ where: { version:edition, id:{notIn:removedVersions}, productModelId: model.id, customerId: null, orderReference: "" }, orderBy: { version: "desc" } });
       if (latest && preserveExistingBoms) {
         const previous = latest.rows as unknown as BomRowInput[];
         const additions = rows.filter(row => !previous.some(old => old.categoryId === row.categoryId));
@@ -87,7 +92,9 @@ export async function applyCatalogImport(tx: Prisma.TransactionClient, actorId: 
       const comparable = (value: unknown) => (value as BomRowInput[]).map(r => ({ categoryId: r.categoryId, partModelId: r.partModelId, quantity: r.quantity, optional: r.optional, variable: r.variable, alternativeIds: r.alternativeIds, notes: r.notes }));
       if (latest && JSON.stringify(comparable(latest.rows)) === JSON.stringify(rows)) { summary.bomsUnchanged++; continue; }
       const newest = await tx.bomVersion.findFirst({ where: { productModelId: model.id }, orderBy: { version: "desc" } });
-      await publishBom(tx, actorId, { productModelId: model.id, expectedLatestVersion: newest?.version ?? 0, derivedFromId: latest?.id ?? null, reason: preserveExistingBoms ? "ورود اطلاعات مشخص Excel؛ تکمیل دسته‌های مفقود با حفظ انتخاب‌های قبلی" : "ورود تأییدشده از Excel", rows });
+      if (edition && !latest && await tx.bomVersion.count({where:{productModelId:model.id,version:edition}}))
+        throw new AppError("نسخه دوم حذف شده یا غیراستاندارد است. مدل " + product.partNumber + " را بررسی کنید.",409);
+      await publishBom(tx, actorId, { publication:edition && latest ? "update" : "new", productModelId: model.id, expectedLatestVersion: newest?.version ?? 0, derivedFromId: latest?.id ?? null, reason: preserveExistingBoms ? "ورود اطلاعات مشخص Excel؛ تکمیل دسته‌های مفقود با حفظ انتخاب‌های قبلی" : "ورود تأییدشده از Excel", rows }, edition);
       summary.bomsCreated++;
     }
     const imported = await tx.catalogImport.create({ data: { contentHash: hash, summary: summary as unknown as Prisma.InputJsonValue, createdById: actorId } });

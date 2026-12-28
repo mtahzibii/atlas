@@ -1,4 +1,5 @@
-import { writableStep } from "@/modules/documents/service";
+import { receiveOrderForm } from "@/modules/workflow/provision";
+import { setOrderNumber, orderUploadStep } from "@/modules/workflow/service";
 import { randomUUID, createHash } from "node:crypto";
 import { mkdir, open, rename, unlink, stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
@@ -16,7 +17,7 @@ export async function uploadOrderFile(request: Request, targetId: string) {
   const actor=await requireActor(), stageId=request.headers.get("x-workflow-step-id");z.string().uuid().parse(targetId);
   const permission=stageId?"workflow.execute":"production.manage";
   if(!actor.permissions.includes(permission))throw new AppError("مجوز بارگذاری فرم سفارش ندارید.",403);
-  if(stageId) {z.string().uuid().parse(stageId);await getDb().$transaction(async tx=>{const {step,unit}=await writableStep(tx,actor.id,stageId,Number(request.headers.get("x-step-revision")??-1),Number(request.headers.get("x-unit-revision")??-1));if(step.key!=="ORDER" || unit.orderId!==targetId)throw new AppError("مرحله سفارش معتبر نیست.",403);});}
+  if(stageId) {z.string().uuid().parse(stageId);await getDb().$transaction(async tx=>{const {step,unit}=await orderUploadStep(tx,actor.id,stageId,Number(request.headers.get("x-step-revision")??-1),Number(request.headers.get("x-unit-revision")??-1));if(step.key!=="ORDER" || (unit.currentOrderId ?? unit.orderId)!==targetId)throw new AppError("مرحله سفارش معتبر نیست.",403);});}
   const limit = Number(process.env.ATLAS_MAX_UPLOAD_BYTES ?? 104857600);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 2147483647) throw new AppError("تنظیم محدودیت فایل معتبر نیست.", 500);
   if (Number(request.headers.get("content-length")) > limit) throw new AppError("حجم فایل از محدودیت عملی سرور بیشتر است.", 413);
@@ -41,11 +42,14 @@ export async function uploadOrderFile(request: Request, targetId: string) {
     } finally { await file.close(); reader.releaseLock(); }
     await rename(temporary, destination);
     return await productionMutation(permission, async (tx, actorId) => {
-      if(stageId){const {step,unit}=await writableStep(tx,actorId,stageId,Number(request.headers.get("x-step-revision")??-1),Number(request.headers.get("x-unit-revision")??-1));if(step.key!=="ORDER" || unit.orderId!==targetId)throw new AppError("مرحله سفارش معتبر نیست.",403);await tx.workflowStep.update({where:{id:step.id},data:{revision:{increment:1}}});await tx.productionUnit.update({where:{id:unit.id},data:{revision:{increment:1}}});}
+      if(stageId){const {step,unit}=await orderUploadStep(tx,actorId,stageId,Number(request.headers.get("x-step-revision")??-1),Number(request.headers.get("x-unit-revision")??-1));if(step.key!=="ORDER" || (unit.currentOrderId ?? unit.orderId)!==targetId)throw new AppError("مرحله سفارش معتبر نیست.",403);const number=request.headers.get("x-order-number");
+        if(number)await setOrderNumber(tx,actorId,step,unit,decodeURIComponent(number),Number(request.headers.get("x-order-revision")??-1));
+        if(step.status==="IN_PROGRESS")await tx.workflowStep.update({where:{id:step.id},data:{revision:{increment:1}}});await tx.productionUnit.update({where:{id:unit.id},data:{revision:{increment:1}}});}
       const order = await tx.productionOrder.findUnique({ where: { id: targetId } });
       if (!order) throw new AppError("سفارش پیدا نشد.", 404);
       const previous = await tx.productionOrderFile.aggregate({ where: { orderId: targetId }, _max: { version: true } });
       const result = await tx.productionOrderFile.create({ data: { id, orderId: targetId, version: (previous._max.version ?? 0) + 1, name, size, mimeType, sha256: hash.digest("hex"), createdById: actorId } });
+      await receiveOrderForm(tx,targetId,result);
       await tx.productionOrder.update({ where: { id: targetId }, data: { revision: { increment: 1 } } });
       await recordEvent(tx, actorId, null, targetId, "ORDER_FORM_UPLOADED", "بارگذاری فرم سفارش تولید", undefined, { fileId: id, version: result.version, name });
       return result;
@@ -56,7 +60,7 @@ export async function uploadOrderFile(request: Request, targetId: string) {
 }
 export async function downloadOrderFile(id: string) {
   await requireActor(); z.string().uuid().parse(id);
-  const metadata = await getDb().productionOrderFile.findUnique({ where: { id } });
+  const metadata = await getDb().productionOrderFile.findUnique({ where: { id,order:{deletedAt:null} } });
   if (!metadata) throw new AppError("فایل پیدا نشد.", 404);
   const filename = path.join(storageRoot(), `${id}.bin`);
   try { if ((await stat(filename)).size !== metadata.size) throw new Error(); } catch { throw new AppError("فایل روی دیسک موجود یا کامل نیست.", 404); }

@@ -1,3 +1,4 @@
+import { pickOption } from "./pick-option";
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import pg from "pg";
@@ -33,11 +34,11 @@ test("@db CAT-01..06/09: catalog UI, alternatives, immutable and concurrent LOM 
   await login(request);
   await page.goto("/catalog");
   await expect(page.getByRole("heading", { name: "کاتالوگ و LOM", exact: true })).toBeVisible();
-  const logo = page.getByRole("img", { name: "HPDS", exact: true });
+  const logo = page.getByRole("link", { name: "HPDS ATLAS", exact: true });
   const openMenu = page.getByRole("button", { name: "باز کردن منو", exact: true });
   if (await openMenu.isVisible()) await openMenu.click();
   await expect(logo).toBeVisible();
-  await expect(logo).toHaveJSProperty("naturalWidth", 476);
+  await expect(logo).toHaveAttribute("href", "/");
   if (await page.getByRole("button", { name: "بستن منو", exact: true }).isVisible()) await page.getByRole("button", { name: "بستن منو", exact: true }).click();
   await page.getByRole("button", { name: "دسته‌های قطعه", exact: true }).click();
   await page.getByRole("button", { name: "افزودن دسته", exact: true }).click();
@@ -72,8 +73,8 @@ test("@db CAT-01..06/09: catalog UI, alternatives, immutable and concurrent LOM 
   } finally { await sql.end(); }
   await page.reload();
   await page.getByRole("button", { name: "نسخه‌های LOM", exact: true }).click();
-  await page.getByLabel("مدل محصول", { exact: true }).selectOption(product.id);
-  await page.getByLabel("نسخه محفوظ LOM", { exact: true }).selectOption(bom.id);
+  await pickOption(page.getByLabel("مدل محصول", { exact: true }), product.id);
+  await pickOption(page.getByLabel("نسخه محفوظ LOM", { exact: true }), bom.id);
   await expect(page.getByRole("heading", { name: `${product.partNumber} — نسخه ۱`, exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("catalog-bom.png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

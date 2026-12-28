@@ -9,16 +9,28 @@ test("@db M5: authentication, separate operator and manager permissions", async 
   expect((await request.get(`/api/assembly/units/${randomUUID()}`)).status()).toBe(401);
   expect((await request.post(`/api/assembly/units/${randomUUID()}/install`, { data: {} })).status()).toBe(401);
   await login(request); const f = await assemblyFixture(request), id = f.units[0].id;
-  await login(request, "software", process.env.SEED_DEMO_PASSWORD!); const read = await parts(request, id); expect(read.canManage).toBe(false); expect(read.canApprove).toBe(false);
-  expect((await request.post(`/api/assembly/units/${id}/install`, { data: { expectedRevision: 0, entries: [{ rowKey: "bom-0", slot: 0, partModelId: f.part.id, serial: `DENIED-${f.tag}` }] } })).status()).toBe(403);
-  await login(request, "technician", process.env.SEED_DEMO_PASSWORD!); const operator = await parts(request, id); expect(operator.canManage).toBe(true); expect(operator.canApprove).toBe(false);
-  const draft = { expectedRevision: operator.unit.revision, rows: operator.plan.rows.map((r: { quantity: number }, i: number) => ({ ...r, quantity: i === 0 ? 3 : r.quantity })), reason: "افزایش رم با تأیید مدیر" };
+  await login(request, "software", process.env.SEED_DEMO_PASSWORD!); const read = await parts(request, id); expect(read.canManage).toBe(true); expect(read.canDirect).toBe(false); expect(read.canApprove).toBe(false);
+  expect((await request.post(`/api/assembly/units/${id}/install`, { data: { expectedRevision: read.unit.revision, managerApproval:true, entries: [{ rowKey: "bom-0", slot: 0, partModelId: f.part.id, serial: `DENIED-${f.tag}` }] } })).status()).toBe(403);
+  await login(request, "technician", process.env.SEED_DEMO_PASSWORD!); const operator = await parts(request, id); expect(operator.canManage).toBe(true); expect(operator.canApprove).toBe(true); expect(operator.canDirect).toBe(false);
+  const manualPartNumber = `MANUAL-${f.tag}`;
+  const extraKey = `extra-${randomUUID()}`;
+  const draft = { expectedRevision: operator.unit.revision, rows: [
+    { ...operator.plan.rows[0], quantity: 3 },
+    { ...operator.plan.rows[0], key: extraKey, quantity: 1, variable: true, partModelId: null, alternativeIds: [], manualPartNumber },
+  ], reason: "افزایش رم با تأیید مدیر" };
   expect((await request.post(`/api/assembly/units/${id}/plan`, { data: { ...draft, approve: true } })).status()).toBe(403);
   const change = await post(request, `/api/assembly/units/${id}/plan`, draft); const pending = await parts(request, id); expect(pending.plan.version).toBe(0); expect(pending.plan.rows[0].quantity).toBe(2);
+  expect(pending.models.some((model: { partNumber: string }) => model.partNumber === manualPartNumber)).toBe(false);
   expect((await request.post(`/api/assembly/changes/${change.id}`, { data: { expectedRevision: pending.unit.revision, decision: "APPROVE", note: "تأیید غیرمجاز" } })).status()).toBe(403);
   await login(request, "manager", process.env.SEED_DEMO_PASSWORD!); await post(request, `/api/assembly/changes/${change.id}`, { expectedRevision: pending.unit.revision, decision: "APPROVE", note: "تأیید افزایش رم سفارش" }, 200);
   const approved = await parts(request, id); expect(approved.plan.version).toBe(1); expect(approved.plan.rows[0].quantity).toBe(3);
+  const manualModel = approved.models.find((model: { partNumber: string }) => model.partNumber === manualPartNumber);
+  expect(manualModel).toBeDefined();
+  expect(approved.plan.rows.map((row: { key: string }) => row.key)).toEqual(["bom-0", extraKey]);
+  expect(approved.plan.rows[1]).toMatchObject({ partModelId: manualModel.id, partNumber: manualPartNumber });
   expect((await (await request.get(`/api/production/units/${id}`)).json()).bomVersion.rows[0].quantity).toBe(2);
+  await post(request, `/api/assembly/units/${id}/plan`, { expectedRevision: approved.unit.revision, rows: [], reason: "حذف همه ردیف‌های لیست سفارشی", approve: true });
+  expect((await parts(request, id)).plan.rows).toEqual([]);
 });
 
 test("@db M5 PART-01..05: real scanner UI, test warning, anonymous counts and serial history", async ({ page }, testInfo) => {
@@ -27,23 +39,24 @@ test("@db M5 PART-01..05: real scanner UI, test warning, anonymous counts and se
   await post(page.request, "/api/tested-parts/batches", { partModelId: f.part.id, testedAt: currentJalaliDate(), parts: [{ serial, result: "PASS" }] });
   const unit=await (await page.request.get(`/api/production/units/${id}`)).json();
   expect((await page.request.post(`/api/production/orders/${unit.orderId}/files`,{headers:{"content-type":"application/octet-stream","x-file-name":"order.pdf"},data:Buffer.from("%PDF-1.7\nOrder\n")})).status()).toBe(201);
-  for(const action of ["START","COMPLETE"]){const flow=await (await page.request.get(`/api/workflow/units/${id}`)).json(),step=flow.runs[0].steps.find((s:{key:string})=>s.key==="ORDER");await post(page.request,`/api/workflow/steps/${step.id}`,{action,expectedRevision:step.revision,expectedUnitRevision:flow.unit.revision,reason:"تکمیل سفارش تست"},200);}
-  await page.goto(`/units/${id}`); await page.getByRole("button", { name: "قطعات", exact: true }).click();
-  await expect(page.getByRole("button",{name:"ثبت قطعات",exact:true})).toBeDisabled();
+  const received=await (await page.request.get(`/api/workflow/units/${id}`)).json(); expect(received.runs[0].steps[0]).toMatchObject({key:"ORDER",status:"APPROVED",completionMode:"DIRECT"});
+  await page.goto(`/units/${id}?tab=parts&entry=serial`);
+  await expect(page.getByRole("button",{name:"ارسال برای تأیید",exact:true})).toBeDisabled();
   await expect(page.getByText(/جایگاه هنوز مدل یا سریال الزامی ندارد/)).toBeVisible();
   await page.getByLabel("سریال ردیف 1 جایگاه 1", { exact: true }).fill(serial); await page.getByLabel("سریال ردیف 1 جایگاه 1", { exact: true }).press("Enter");
   await expect(page.getByLabel("سریال ردیف 1 جایگاه 2", { exact: true })).toBeFocused();
-  await expect(page.getByText("✓ سابقه تست تأییدشده دارد.", { exact: true })).toBeVisible();
+  await expect(page.getByText("تست شده", { exact: true })).toBeVisible();
   await page.getByLabel("سریال ردیف 1 جایگاه 2", { exact: true }).fill(serial.toLowerCase());
-  await expect(page.getByText("سریال در همین ثبت تکراری است.", { exact: true })).toBeVisible();
+  await expect(page.getByText("سریال تکراری وجود دارد.", { exact: true })).toBeVisible();
   await page.getByLabel("سریال ردیف 1 جایگاه 2", { exact: true }).fill(`UNTESTED-${f.tag}`);
-  await expect(page.getByText(/سابقه تست ثبت نشده است؛/)).toBeVisible();
-  await page.getByRole("button", { name: "ثبت قطعات", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "مرحله دریافت قطعات تکمیل شد" })).toBeVisible();
+  await expect(page.getByText("تست نشده",{exact:true})).toBeVisible();
+  await page.getByRole("button", { name: "ارسال برای تأیید", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "در انتظار تأیید تغییرات قطعات" })).toBeVisible();
   await expect(page.getByRole("heading",{name:"قطعات نصب‌شده",exact:true})).toHaveCount(0);
-  const workflow=await (await page.request.get(`/api/workflow/units/${id}`)).json();expect(workflow.runs[0].steps.find((s:{key:string})=>s.key==="PARTS").status).toBe("APPROVED");
+  const workflow=await (await page.request.get(`/api/workflow/units/${id}`)).json();expect(workflow.runs[0].steps.find((s:{key:string})=>s.key==="PARTS").status).toBe("PENDING_APPROVAL");
   const saved = await parts(page.request, id); expect(saved.complete).toBe(true); expect(saved.components).toHaveLength(4); expect(saved.components.filter((c: { physicalPartId: string | null }) => !c.physicalPartId)).toHaveLength(2);
-  await page.getByRole("link", { name: serial, exact: true }).click(); await expect(page.getByRole("heading", { name: "سوابق نصب و تعویض", exact: true })).toBeVisible(); await expect(page.getByText("قبول", { exact: false })).toBeVisible();
+  await page.getByRole("link",{name:"فهرست قطعات"}).click();
+  await page.getByRole("link", { name: serial, exact: true }).click(); await expect(page.getByRole("heading", { name: "سوابق نصب و رویدادهای قطعه", exact: true })).toBeVisible(); await expect(page.getByText("قبول", { exact: false })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("m5-serial-history.png"), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

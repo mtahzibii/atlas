@@ -16,7 +16,7 @@ export async function pdf(html: string) {
     catch { throw new AppError("مرورگر تولید PDF در دسترس نیست؛ Chrome یا مرورگر محلی Playwright را نصب یا مسیر ATLAS_PDF_BROWSER_EXECUTABLE را تنظیم کنید. نسخه چاپی HTML همچنان قابل استفاده است.", 503); }
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const render = async () => { const page = await browser.newPage({ javaScriptEnabled: false }); await page.route("**/*", route => route.abort()); await page.setContent(html, { waitUntil: "load", timeout: 20000 }); await page.emulateMedia({ media: "print" }); await page.evaluate(async () => { await document.fonts.load("12px V", "تولید"); await document.fonts.ready; }); return page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true }); };
+      const render = async () => { const page = await browser.newPage({ javaScriptEnabled: false }); await page.route("**/*", route => route.abort()); await page.setContent(html, { waitUntil: "load", timeout: 20000 }); await page.emulateMedia({ media: "print" }); await page.evaluate(async () => { await document.fonts.load("12px Vazirmatn", "تولید"); await document.fonts.ready; }); return page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true }); };
       return await Promise.race([render(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new AppError("تولید PDF بیش از حد طول کشید؛ دوباره تلاش کنید یا از نسخه چاپی استفاده کنید.", 503)), 30000); })]);
     } finally { if (timer) clearTimeout(timer); await browser.close(); }
   } finally { active--; }

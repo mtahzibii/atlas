@@ -15,7 +15,9 @@ async function prepare(request: APIRequestContext, reviewer: APIRequestContext) 
   const form = await request.post(`/api/production/orders/${state.unit.orderId}/files`, { headers: { "content-type": "application/octet-stream", "x-file-name": "order.pdf" }, data: Buffer.from("%PDF-1.7\nM7\n") }); expect(form.status()).toBe(201);
   const p = await parts(request, id); await post(request, `/api/assembly/units/${id}/install`, { expectedRevision: p.unit.revision, entries: [{ rowKey: "bom-0", slot: 0, partModelId: f.part.id, serial: `M7-${f.tag}-1` }, { rowKey: "bom-0", slot: 1, partModelId: f.part.id, serial: `M7-${f.tag}-2` }, { rowKey: "bom-1", slot: 0, partModelId: f.cable.id, serial: "" }, { rowKey: "bom-1", slot: 1, partModelId: f.cable.id, serial: "" }] });
   await post(request, "/api/checklists/references", { partModelId: f.part.id, expectedLatestVersion: 0, reason: "مرجع تست", values: [{ key: "BIOS", label: "مرجع آزمایش", value: "1.0" }] });
-  for (const key of ["ORDER", "PARTS"]) { await act(request, id, key, "START"); await act(request, id, key, "SUBMIT"); await act(reviewer, id, key, "APPROVE"); }
+  await act(request,id,"ORDER","START"); await act(request,id,"ORDER","SUBMIT");
+  expect((await wf(request,id)).runs[0].steps[0]).toMatchObject({status:"APPROVED",completionMode:"DIRECT"});
+  await act(request,id,"PARTS","START"); await act(request,id,"PARTS","SUBMIT"); await act(reviewer,id,"PARTS","APPROVE");
   await act(request, id, "HW_INSTALL", "START"); state = await wf(request, id); const step = state.runs[0].steps.find((s: { key: string }) => s.key === "HW_INSTALL");
   const checklist = () => request.get(`/api/checklists/steps/${step.id}`).then(r => r.json());
   return { f, id, step, checklist, template, templateBody };
@@ -45,19 +47,38 @@ test("@db M7: checklist saves race, context refresh and old attempt protection",
     const changed = await p.checklist(); expect((await request.post(`/api/checklists/instances/${instance.id}`, { data: { ...body, expectedRevision: changed.binding.instances[0].revision, expectedStepRevision: changed.stepRevision, expectedUnitRevision: changed.unitRevision } })).status()).toBe(409);
     await post(request, `/api/checklists/instances/${instance.id}`, { action: "REFRESH", expectedRevision: changed.binding.instances[0].revision, expectedStepRevision: changed.stepRevision, expectedUnitRevision: changed.unitRevision, reason: "بازخوانی برای بررسی IP تازه" }, 200);
     expect((await p.checklist()).binding.instances[0].context.header.ipmiIp).toBe("192.0.2.99"); await fillChecklist(request, p.id, "HW_INSTALL"); await act(request, p.id, "HW_INSTALL", "SUBMIT"); await act(reviewer, p.id, "HW_INSTALL", "REJECT"); await act(request, p.id, "HW_INSTALL", "START");
-    const retried = await p.checklist(); expect(retried.binding.instances).toHaveLength(2); expect(retried.binding.instances[0].attempt).toBe(2); expect(retried.binding.instances[0].answers.find((a: { itemId: string }) => a.itemId === "check").state).toBe("PENDING");
+    const retried = await p.checklist(); expect(retried.binding.instances).toHaveLength(2); expect(retried.binding.instances[0].attempt).toBe(2); // A correction starts from the submitted answers, in a distinct editable attempt.
+    const [current, original] = retried.binding.instances;
+    expect(current.id).not.toBe(instance.id);
+    expect(original.id).toBe(instance.id);
+    for(const attempt of [current,original])expect(attempt.answers.find((a:{itemId:string})=>a.itemId==="check").state).toBe("DONE");
     expect((await request.post(`/api/checklists/instances/${instance.id}`, { data: { ...body, expectedStepRevision: retried.stepRevision, expectedUnitRevision: retried.unitRevision } })).status()).toBe(403);
   } finally { await reviewer.dispose(); }
 });
 test("@db M7 UI: electronic fields, dirty form protection, submission and signed print version", async ({ page, playwright, baseURL }, testInfo) => {
   await login(page.request); const reviewer = await playwright.request.newContext({ baseURL }); try {
     await login(reviewer, "manager", process.env.SEED_DEMO_PASSWORD!); const p = await prepare(page.request, reviewer); await page.goto(`/units/${p.id}?tab=steps`); const card = page.locator(`#stage-${p.step.id}`);
-    await card.locator("summary").first().click(); await expect(card.getByRole("heading", { name: /چک‌لیست آزمایش M7/ })).toBeVisible(); await card.getByLabel("تکمیل بررسی نصب قطعات", { exact: true }).check(); await card.getByLabel("تکمیل بررسی آدرس شبکه", { exact: true }).check(); await card.getByLabel("IP بررسی‌شده", { exact: true }).fill("192.0.2.10");
-    await expect(card.getByRole("button", { name: "ثبت و تکمیل مرحله", exact: true })).toBeDisabled(); await card.getByRole("button", { name: "ذخیره چک‌لیست", exact: true }).click(); await expect(card.getByRole("button", { name: "ثبت و تکمیل مرحله", exact: true })).toBeEnabled(); await card.getByRole("button", { name: "ثبت و تکمیل مرحله", exact: true }).click();
-    await expect(card.getByRole("link", { name: "چاپ", exact: true })).toBeVisible(); await expect(card.getByText("سند ۱ · ثبت‌شده توسط انجام‌دهنده", { exact: true })).toBeVisible();
+    await card.locator("summary").first().click(); await expect(card.getByLabel("IP بررسی‌شده", { exact: true })).toHaveCount(0);
+    const help = card.getByLabel("راهنمای بررسی آدرس شبکه", { exact: true });
+    await help.hover();
+    await expect(page.getByRole("tooltip")).toContainText("مرجع آزمایش: 1.0");
+    const notNeeded = card.getByLabel("عدم نیاز بررسی نصب قطعات", { exact: true });
+    await notNeeded.check();
+    await expect(card.getByLabel("یادداشت بررسی نصب قطعات")).toBeVisible();
+    await notNeeded.uncheck();
+    await expect(card.getByLabel("یادداشت بررسی نصب قطعات")).toHaveCount(0);
+    await card.getByRole("button", { name: "ذخیره چک‌لیست", exact: true }).click();
+    await expect(card.getByRole("status").filter({ hasText: "مورد هنوز بررسی نشده است" })).toBeVisible();
+    await card.getByLabel("تکمیل بررسی نصب قطعات", { exact: true }).check(); await card.getByLabel("تکمیل بررسی آدرس شبکه", { exact: true }).check(); await card.getByLabel("IP بررسی‌شده", { exact: true }).fill("192.0.2.10");
+    await expect(card.getByRole("button", { name: "ارسال برای تأیید", exact: true })).toBeDisabled(); await card.getByRole("button", { name: "ذخیره چک‌لیست", exact: true }).click(); await expect(card.getByRole("button", { name: "ارسال برای تأیید", exact: true })).toBeEnabled(); await card.getByRole("button", { name: "ارسال برای تأیید", exact: true }).click();
+    await card.getByText("بررسی چک‌لیست ارسالی", { exact: true }).click();
+    await expect(card.getByRole("link", { name: "چاپ", exact: true })).toBeVisible(); await expect(card.getByText("سند ۱ · فاقد تأیید نهایی", { exact: true })).toBeVisible();
     const completed = await p.checklist(), savedDocument = completed.binding.instances[0].documents[0];
-    expect(savedDocument.content).toMatchObject({ completionMode: "DIRECT", approver: null });
-    expect((await wf(page.request, p.id)).runs[0].steps.find((s: { id: string }) => s.id === p.step.id)).toMatchObject({ status: "APPROVED", completionMode: "DIRECT", approvedById: null });
+    expect(savedDocument.content.approver).toBeNull();
+    await expect(card.getByRole("button",{name:"تأیید مرحله",exact:true})).toHaveCount(0);
+    await act(reviewer,p.id,"HW_INSTALL","APPROVE");
+    expect((await p.checklist()).binding.instances[0].documents[0].content.approver.name).toBeTruthy();
+    expect((await wf(page.request, p.id)).runs[0].steps.find((s: { id: string }) => s.id === p.step.id)).toMatchObject({ status: "APPROVED", completionMode: "REVIEW", approvedById: expect.any(String) });
     await page.screenshot({ path: testInfo.outputPath("m7-checklist.png"), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally { await reviewer.dispose(); }
 });

@@ -1,3 +1,5 @@
+import { configuredProductFilter } from "@/modules/catalog/retirement";
+import { paginationSchema } from "@/lib/pagination";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { AppError } from "@/lib/http";
@@ -45,18 +47,28 @@ export async function saveAnswers(id: string, input: unknown) {
   });
 }
 export async function options() {
-  await requireActor("checklists.configure"); const db = getDb();
-  const [templates, products, parts, categories, references] = await Promise.all([db.checklistTemplate.findMany({ orderBy: [{ code: "asc" }, { scopeKey: "asc" }, { version: "desc" }] }), db.productModel.findMany({ where: { active: true }, select: { id: true, partNumber: true, family: true } }), db.partModel.findMany({ where: { active: true }, select: { id: true, categoryId: true, name: true, partNumber: true } }), db.partCategory.findMany({ where: { active: true }, select: { id: true, name: true } }), db.checklistReference.findMany({ orderBy: { version: "desc" } })]);
-  return { templates, products, parts, categories, references };
+  const actor=await requireActor();
+  const reorderOnly=!actor.permissions.includes("checklists.configure");
+  if(reorderOnly&&!actor.permissions.includes("checklists.reorder"))throw new AppError("اجازه مدیریت چک‌لیست را ندارید.",403);
+  const db = getDb();
+  const [templates, products, parts, categories, references] = await Promise.all([db.checklistTemplate.findMany({ orderBy: [{ code: "asc" }, { scopeKey: "asc" }, { version: "desc" }] }), db.productModel.findMany({ where: { active: true, ...await configuredProductFilter(db) }, select: { id: true, partNumber: true, family: true } }), db.partModel.findMany({ where: { active: true }, select: { id: true, categoryId: true, name: true, partNumber: true } }), db.partCategory.findMany({ where: { active: true }, select: { id: true, name: true } }), db.checklistReference.findMany({ orderBy: { version: "desc" } })]);
+  return { templates, products, parts:reorderOnly?[]:parts, categories:reorderOnly?[]:categories, references:reorderOnly?[]:references,reorderOnly };
 }
 export async function publish(input: unknown) {
   const data = templateSchema.parse(input);
-  return productionMutation("checklists.configure", async (tx, actorId) => {
+  const actor=await requireActor();
+  const reorderOnly=!actor.permissions.includes("checklists.configure");
+  return productionMutation(reorderOnly?"checklists.reorder":"checklists.configure", async (tx, actorId) => {
     const ids = [...new Set(data.sections.flatMap(s => s.items.flatMap(i => [...i.condition.partModelIds, ...(i.referencePartModelId ? [i.referencePartModelId] : [])])))];
     if (await tx.partModel.count({ where: { id: { in: ids } } }) !== ids.length) throw new AppError("مدل قطعه در شرط یا مرجع نامعتبر است.");
     const products = [...new Set(data.sections.flatMap(s => s.items.flatMap(i => i.condition.productModelIds)).concat(data.scopeKey.startsWith("MODEL:") ? [data.scopeKey.slice(6)] : []))];
     if (await tx.productModel.count({ where: { id: { in: products } } }) !== products.length) throw new AppError("مدل محصول نامعتبر است.");
     const latest = await tx.checklistTemplate.findFirst({ where: { code: data.code, scopeKey: data.scopeKey }, orderBy: { version: "desc" } }); if ((latest?.version ?? 0) !== data.expectedLatestVersion) throw new AppError("نسخه قالب تغییر کرده است؛ دوباره دریافت کنید.", 409);
+    if(reorderOnly){
+      const canonical=(s:z.output<typeof sectionsSchema>)=>JSON.stringify(s.map(section=>({...section,items:[...section.items].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)})));
+      if(!latest||latest.title!==data.title||latest.isSample!==data.isSample||canonical(sectionsSchema.parse(latest.sections))!==canonical(data.sections))
+        throw new AppError("فقط ترتیب آیتم‌های همان بخش قابل تغییر است.",403);
+    }
     return tx.checklistTemplate.create({ data: { code: data.code, scopeKey: data.scopeKey, version: data.expectedLatestVersion + 1, title: data.title, isSample: data.isSample, reason: data.reason, sections: json(data.sections), createdById: actorId } });
   });
 }
@@ -68,10 +80,11 @@ export async function publishReference(input: unknown) {
     return tx.checklistReference.create({ data: { partModelId: data.partModelId, version: data.expectedLatestVersion + 1, values: json(data.values), reason: data.reason, createdById: actorId } });
   });
 }
-export async function documents(q: string) {
+export async function documents(q: string, pagination: unknown = {}) {
   const actor = await requireActor(); const term = z.string().trim().max(100).parse(q), db = getDb();
   const templates = await db.checklistTemplate.findMany({where:{scopeKey:"DEFAULT",isSample:false,code:{in:["HW_INSTALL","HW_CHECK","SW_INSTALL","SW_CHECK","FINAL"]}},orderBy:[{code:"asc"},{version:"desc"}]});
+  const { page, pageSize } = paginationSchema.parse(pagination);
   const where = term ? { instance: { binding: { step: { run: { unit: { identifier: { contains: term, mode: "insensitive" as const } } } } } } } : {};
-  const [total, items] = await db.$transaction([db.checklistDocument.count({ where }), db.checklistDocument.findMany({ where, take: 100, orderBy: { createdAt: "desc" }, include: { instance: { select: { attempt: true, binding: { select: { template: { select: { title: true } }, step: { select: { run: { select: { unit: { select: { id: true, identifier: true } } } } } } } } } } } })]); return { templates: [...new Map(templates.slice().reverse().map(t=>[t.code,t])).values()], items, total, canConfigure: actor.permissions.includes("checklists.configure") };
+  const [total, items] = await db.$transaction([db.checklistDocument.count({ where }), db.checklistDocument.findMany({ where, skip: (page - 1) * pageSize, take: pageSize, orderBy: [{ createdAt: "desc" }, { id: "asc" }], include: { instance: { select: { attempt: true, binding: { select: { template: { select: { title: true } }, step: { select: { run: { select: { unit: { select: { id: true, identifier: true, identifierSequence: true } } } } } } } } } } } })]); return { templates: [...new Map(templates.slice().reverse().map(t=>[t.code,t])).values()], items, total, canConfigure: actor.permissions.includes("checklists.configure") };
 }
 export async function documentData(id: string) { await requireActor(); z.string().uuid().parse(id); const row = await getDb().checklistDocument.findUnique({ where: { id } }); if (!row) throw new AppError("سند پیدا نشد.", 404); if (digest(row.content) !== row.sha256) throw new AppError("یکپارچگی سند قابل تأیید نیست.", 500); return row; }

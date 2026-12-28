@@ -1,1 +1,9 @@
-export default function Loading() { return <div role="status" aria-label="در حال بارگذاری" className="space-y-5 p-8"><span className="sr-only">در حال بارگذاری...</span>{[1,2,3].map(i=><div key={i} className="h-24 animate-pulse rounded-2xl bg-muted"/>)}</div>; }
+import { WorkspaceFooter } from "@/components/workspace-footer";
+import WorkspaceLoader from "./(workspace)/loading";
+
+export default function Loading() {
+  return <div className="flex min-h-dvh flex-col">
+    <div className="flex-1"><WorkspaceLoader/></div>
+    <WorkspaceFooter/>
+  </div>;
+}

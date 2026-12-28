@@ -20,8 +20,21 @@ try{for(const [name,device] of [['desktop',devices['Desktop Chrome']],['tablet',
   await page.route('**/*',async route=>{const p=new URL(route.request().url()).pathname;
     if(p==='/api/assembly/units/unit'){await new Promise(resolve=>setTimeout(resolve,400));return route.fulfill({json:parts});}
     if(p==='/api/workflow/units/unit')return route.fulfill({json:flow});
-    if(p.endsWith('/check'))return route.fulfill({json:{matches:route.request().postDataJSON().entries.map(()=>({level:'OK',message:'معتبر'}))}});
-    if(p.endsWith('/install')){const data=route.request().postDataJSON();expect(data.completeStage).toBe(true);expect(data.entries.map(e=>e.serial)).toEqual(['RAM-001','RAM-002']);saved++;stage.status='APPROVED';parts.components=data.entries.map((e,i)=>({...e,id:'component-'+i,snapshot:{partNumber:'RAM-X'},physicalPart:{serial:e.serial}}));return route.fulfill({json:{id:'unit'}});}
+    if(p.endsWith('/check'))return route.fulfill({json:{matches:route.request().postDataJSON().entries.map(e=>({
+      level:'OK',message:'معتبر',testedPartId:e.serial==='RAM-001'?'test-1':null
+    }))}});
+    if(p.endsWith('/install')){
+      const data=route.request().postDataJSON();
+      expect(data.completeStage).toBe(true);
+      expect(data.entries.map(e=>e.serial)).toEqual(['RAM-001','RAM-002']);
+      saved++;
+      stage.status='APPROVED';
+      parts.components=data.entries.map((e,i)=>({
+        ...e,id:'component-'+i,snapshot:{partNumber:'RAM-X'},testVerified:i===0,
+        physicalPart:{serial:e.serial,testedPart:i===0?{id:'test-1',result:'PASS'}:null}
+      }));
+      return route.fulfill({json:{id:'unit'}});
+    }
     if(p==='/api/assembly/components/component-1'){const data=route.request().postDataJSON();expect(data.action).toBe('CORRECT');expect(data.serial).toBe('RAM-003');expect(data.partModelId).toBe('m');parts.components[1].physicalPart.serial=data.serial;corrected++;return route.fulfill({json:{id:'unit'}});}
     return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body><div id="root"></div></body></html>`});
   });
@@ -30,9 +43,26 @@ try{for(const [name,device] of [['desktop',devices['Desktop Chrome']],['tablet',
     await expect(submit).toBeDisabled();await expect(page.getByRole('table')).toHaveCount(1);await expect(page.getByText('RAM-X',{exact:true})).toHaveCount(2);await expect(page.getByText('RAM-1',{exact:true})).toBeVisible();await expect(page.getByText('RAM-2',{exact:true})).toBeVisible();
     const inputs=page.getByRole('textbox');await inputs.nth(0).fill('RAM-001');await inputs.nth(1).fill('RAM-001');await expect(submit).toBeDisabled();
     await inputs.nth(1).fill('RAM-002');await expect(submit).toBeEnabled();
+    const rows=page.locator('tbody tr');
+    async function checkTestStatus(){
+      await expect(page.getByRole('columnheader',{name:'وضعیت تست قطعه'})).toBeVisible();
+      await expect(rows.nth(0).getByText('تست شده',{exact:true})).toBeVisible();
+      await expect(rows.nth(1).getByText('تست نشده',{exact:true})).toBeVisible();
+    }
+    await checkTestStatus();
     const sizing=await page.locator('[data-ui-button]').evaluateAll(elements=>elements.map(el=>[getComputedStyle(el).fontSize,getComputedStyle(el).height]));expect(sizing[0][0]).toBe('13px');expect(sizing[1]).toEqual(sizing[0]);
-    await submit.click();await expect(page.getByRole('status')).toContainText('مرحله دریافت قطعات تکمیل شد');await expect(page.getByRole('table')).toHaveCount(1);await expect(page.getByText('RAM-002',{exact:true})).toBeVisible();expect(saved).toBe(1);
+    await submit.click();await expect(page.getByRole('status')).toContainText('قطعات ثبت شدند.');await expect(page.getByText('مرحله ثبت قطعات تکمیل شده است.',{exact:true})).toBeVisible();await expect(page.getByRole('table')).toHaveCount(1);await expect(page.getByText('RAM-002',{exact:true})).toBeVisible();expect(saved).toBe(1);
+    await checkTestStatus();
     await page.getByRole('button',{name:'ویرایش سریال RAM-002',exact:true}).click();await page.getByRole('textbox',{name:'سریال اصلاح‌شده',exact:true}).fill('RAM-003');await page.getByRole('button',{name:'ذخیره سریال اصلاح‌شده',exact:true}).click();await expect(page.getByText('RAM-003',{exact:true})).toBeVisible();expect(corrected).toBe(1);await expect(page.getByRole('status')).toHaveCount(0,{timeout:6500});
-    console.log(name+': single LOM, required serial validation, atomic submission, equal button sizing passed');
+    await checkTestStatus();
+    await page.reload();
+    await page.addScriptTag({path:bundle});
+    await expect(page.getByText('RAM-003',{exact:true})).toBeVisible();
+    await checkTestStatus();
+    parts.components[1].physicalPart.testedPart={id:'test-2',result:'PASS'};
+    await page.reload();
+    await page.addScriptTag({path:bundle});
+    await expect(rows.nth(1).getByText('تست شده',{exact:true})).toBeVisible();
+    console.log(name+': serial validation, installation, correction, reload and late test registration passed');
   }finally{await context.close();}
 }}finally{await browser.close();}

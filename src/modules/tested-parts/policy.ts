@@ -1,3 +1,4 @@
+import { paginationSchema } from "@/lib/pagination";
 import { z } from "zod";
 import { jalaliInput, latinDigits } from "../../lib/date";
 export const statuses = ["FREE", "INSTALLED", "REMOVED", "DEFECTIVE", "QUARANTINE"] as const;
@@ -18,4 +19,4 @@ export function validateChange(part: { serial: string; status: string; result: s
     if (change.status === "FREE" && part.result !== "PASS") throw new Error("قطعه با نتیجه رد نمی‌تواند آزاد باشد.");
   }
 }
-export const listSchema = z.object({ q: z.string().trim().max(128).default(""), categoryId: z.string().uuid().optional(), partModelId: z.string().uuid().optional(), createdById: z.string().uuid().optional(), status: z.enum(statuses).optional(), result: z.enum(["PASS", "FAIL"]).optional(), from: jalaliInput.optional(), to: jalaliInput.optional(), page: z.coerce.number().int().min(1).max(100000).default(1) }).refine(v => !v.from || !v.to || v.from <= v.to, "بازه تاریخ معتبر نیست.");
+export const listSchema = z.object({ sort: z.string().max(40).optional(), q: z.string().trim().max(128).default(""), categoryId: z.string().uuid().optional(), partModelId: z.string().uuid().optional(), createdById: z.string().uuid().optional(), status: z.enum(statuses).optional(), result: z.enum(["PASS", "FAIL"]).optional(), from: jalaliInput.optional(), to: jalaliInput.optional(), ...paginationSchema.shape }).refine(v => !v.from || !v.to || v.from <= v.to, "بازه تاریخ معتبر نیست.");

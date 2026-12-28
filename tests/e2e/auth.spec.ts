@@ -26,6 +26,32 @@ async function login(request:APIRequestContext,username=process.env.SEED_ADMIN_U
   expect(response.status(),await response.text()).toBe(200);
   return response;
 }
+test("@db AUTH-04: navigation shows only permitted workspace sections", async ({page}) => {
+  await login(page.request, "software", process.env.SEED_DEMO_PASSWORD!);
+  await page.goto("/");
+  const menuToggle = page.getByRole("button", {name: "باز کردن منو"});
+  if (await menuToggle.isVisible()) await menuToggle.click();
+  const nav = page.getByRole("navigation", {name: "بخش‌های سامانه"});
+  await expect(nav.getByRole("link", {name: "دستگاه‌ها", exact: true})).toBeVisible();
+  await expect(nav.locator('a[href="/admin"], a[href="/workflow-settings"]')).toHaveCount(0);
+  if (await page.getByRole("button", {name: "بستن منو"}).isVisible()) {
+    await page.getByRole("button", {name: "بستن منو"}).click();
+  }
+  await page.locator('button[aria-controls="workspace-search"]').click();
+  const search = page.getByRole("dialog", {name: "رفتن به بخش‌ها"});
+  await expect(search.getByRole("link", {name: "دستگاه‌ها", exact: true})).toBeVisible();
+  await expect(search.locator('a[href="/admin"], a[href="/workflow-settings"]')).toHaveCount(0);
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", {name: "دسترسی مدیریت ندارید"})).toBeVisible();
+  expect((await page.request.get("/api/admin/audit")).status()).toBe(403);
+
+  await login(page.request);
+  await page.goto("/");
+  if (await menuToggle.isVisible()) await menuToggle.click();
+  await expect(nav.getByRole("link", {name: "مدیریت", exact: true})).toBeVisible();
+  await expect(nav.getByRole("link", {name: "تنظیمات مراحل", exact: true})).toBeVisible();
+});
+
 test("@db AUTH-05/ADM-01: advisory lock excludes concurrent writers and releases at transaction end",async()=>{
   const connection=new pg.Client({connectionString:process.env.DATABASE_URL});
   await connection.connect();
@@ -67,10 +93,12 @@ test("@db AUTH/ADM/AUD: create, edit roles, deactivate, reset, lockout and immut
     expect(me.roleCodes).toEqual(expect.arrayContaining(["PRODUCTION","HARDWARE"]));
     expect((await member.get("/api/admin/overview")).status()).toBe(403);
     expect((await member.post("/api/admin/users",{data:{}})).status()).toBe(403);
-    expect((await admin.patch(`/api/admin/roles/${roleId}`,{data:{...customRole,permissions:["audit.read"]}})).status()).toBe(200);
+    expect((await admin.patch(`/api/admin/roles/${roleId}`,{data:{...customRole,permissions:["audit.read"]}})).status()).toBe(403);
+    expect((await admin.patch(`/api/admin/roles/${roleId}`,{data:{...customRole,permissions:["catalog.manage"]}})).status()).toBe(200);
     expect((await member.get("/api/auth/me")).status()).toBe(401);
     await login(member,username,password);
-    expect((await member.get("/api/admin/audit")).status()).toBe(200);
+    expect((await member.get("/api/admin/audit")).status()).toBe(403);
+    expect((await (await member.get("/api/auth/me")).json()).permissions).toContain("catalog.manage");
     expect((await member.post("/api/admin/users",{data:{}})).status()).toBe(403);
     expect((await admin.patch(`/api/admin/roles/${roleId}`,{data:customRole})).status()).toBe(200);
     await login(member,username,password);
@@ -89,6 +117,10 @@ test("@db AUTH/ADM/AUD: create, edit roles, deactivate, reset, lockout and immut
     expect((await member.get("/api/auth/me")).status()).toBe(401);
     for(let i=0;i<5;i++) expect((await anonymous.post("/api/auth/login",{data:{username,password:"wrong-password"}})).status()).toBe(401);
     expect((await anonymous.post("/api/auth/login",{data:{username,password}})).status()).toBe(401);
+    const locks = (await (await admin.get("/api/admin/access")).json()).locked;
+    expect(locks.some((u:{id:string})=>u.id===id)).toBe(true);
+    expect((await admin.post("/api/admin/access",{data:{action:"unlock",userId:id}})).status()).toBe(200);
+    await login(member,username,password);
     const history = await (await admin.get(`/api/admin/audit?q=${id}`)).json();
     expect(history.items.some((e:{action:string})=>e.action==="USER_CREATED")).toBe(true);
     const serialized=JSON.stringify(history);expect(serialized).not.toContain(password);expect(serialized).not.toContain("passwordHash");
@@ -119,4 +151,29 @@ test("@db AUTH-05: inactivity and absolute expiry revoke access",async({request}
     await db.query('UPDATE "Session" SET "expiresAt" = NOW() - INTERVAL \'1 minute\' WHERE id=$1',[second.sessionId]);
     expect((await request.get("/api/auth/me")).status()).toBe(401);
   } finally {await db.end();await login(request);expect((await request.patch("/api/admin/security",{data:originalSecurity})).status()).toBe(200);}
+});
+
+test("@db Only the principal manages authority and sessions",async({page,request})=>{
+  await login(page.request);
+  await login(request,"manager",process.env.SEED_DEMO_PASSWORD!);
+  const admin = page.request;
+  const data = await (await admin.get("/api/admin/overview")).json();
+  const role = data.roles.find((r:{code:string})=>r.code==="ADMIN");
+  const manager = data.users.find((u:{username:string})=>u.username==="manager");
+  expect((await request.get("/api/admin/access")).status()).toBe(403);
+  expect((await request.post("/api/admin/access",{data:{action:"revokeOthers"}})).status()).toBe(403);
+  expect((await admin.patch("/api/admin/users/"+manager.id,{data:{...manager,roleIds:[role.id]}})).status()).toBe(400);
+  expect((await admin.patch("/api/admin/roles/"+role.id,{data:role})).status()).toBe(403);
+  await page.goto("/admin");
+  await page.getByRole("button",{name:"تنظیمات امنیت",exact:true}).click();
+  await expect(page.getByText("نشست فعلی شما")).toBeVisible();
+  const sessions = (await (await admin.get("/api/admin/access")).json()).sessions;
+  const own = sessions.find((s:{current:boolean})=>s.current);
+  expect((await admin.post("/api/admin/access",{data:{action:"revoke",sessionId:own.id}})).status()).toBe(400);
+  const member = (await (await request.get("/api/auth/me")).json());
+  expect(member.permissions).toContain("production.control");
+  expect(member.permissions).not.toContain("users.manage");
+  expect((await admin.post("/api/admin/access",{data:{action:"revoke",sessionId:member.sessionId}})).status()).toBe(200);
+  expect((await request.get("/api/auth/me")).status()).toBe(401);
+  expect((await admin.get("/api/auth/me")).status()).toBe(200);
 });

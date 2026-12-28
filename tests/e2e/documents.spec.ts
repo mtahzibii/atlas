@@ -1,3 +1,4 @@
+import { pickOption } from "./pick-option";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import ExcelJS from "exceljs";
 import sharp from "sharp";
@@ -13,13 +14,20 @@ async function readyDocuments(request: APIRequestContext, reviewer: APIRequestCo
   const f = await assemblyFixture(request), id = f.units[0].id, state = await workflow(request, id);
   expect((await request.post(`/api/production/orders/${state.unit.orderId}/files`, { headers: { "content-type": "application/octet-stream", "x-file-name": "order.pdf" }, data: Buffer.from("%PDF-1.7\nM8\n") })).status()).toBe(201);
   const installed = await parts(request, id); await post(request, `/api/assembly/units/${id}/install`, { expectedRevision: installed.unit.revision, entries: [{ rowKey: "bom-0", slot: 0, partModelId: f.part.id, serial: `M8-${f.tag}-1` }, { rowKey: "bom-0", slot: 1, partModelId: f.part.id, serial: `M8-${f.tag}-2` }, { rowKey: "bom-1", slot: 0, partModelId: f.cable.id, serial: "" }, { rowKey: "bom-1", slot: 1, partModelId: f.cable.id, serial: "" }] });
-  for (const key of ["ORDER", "PARTS"]) { await act(request, id, key, "START"); await act(request, id, key, "SUBMIT"); await act(reviewer, id, key, "APPROVE"); }
+  expect((await workflow(request,id)).runs[0].steps[0]).toMatchObject({status:"APPROVED",completionMode:"DIRECT"});
+  await act(request,id,"PARTS","START"); await act(request,id,"PARTS","SUBMIT"); await act(reviewer,id,"PARTS","APPROVE");
   await act(request, id, "DOCUMENTS", "START"); const current = await workflow(request, id); return { f, id, step: current.runs[0].steps.find((s: { key: string }) => s.key === "DOCUMENTS") };
 }
 
 test("@db M8 DOC: authenticated reads, manager library access, safe types, TIFF preview and ranges", async ({ request }) => {
   expect((await request.get("/api/documents")).status()).toBe(401); expect((await request.get("/api/search?q=admin")).status()).toBe(401);
+  expect((await request.get("/api/documents/manuals/disk")).status()).toBe(401);
   await login(request, "warehouse", process.env.SEED_DEMO_PASSWORD!); await upload(request, "ممنوع", Buffer.from("text"), "x.log", undefined, 403); expect((await request.get("/api/documents")).status()).toBe(200);
+  const manual = await request.get("/api/documents/manuals/disk?revision=0");
+  expect(manual.status()).toBe(200);
+  expect(manual.headers()["content-disposition"]).toContain("attachment");
+  expect(await manual.text()).toMatch(/^# /);
+  expect((await request.get("/api/documents/manuals/disk?revision=99999")).status()).toBe(404);
   await login(request, "manager", process.env.SEED_DEMO_PASSWORD!); const bytes = await sharp({ create: { width: 2, height: 2, channels: 3, background: "#51a399" } }).png().toBuffer(), v = await upload(request, "تصویر امن M8", bytes);
   const range = await request.get(`/api/documents/versions/${v.id}/download`, { headers: { range: "bytes=0-7" } }); expect(range.status()).toBe(206); expect(await range.body()).toEqual(bytes.subarray(0, 8)); expect(range.headers()["content-range"]).toBe(`bytes 0-7/${bytes.length}`);
   expect((await request.head(`/api/documents/versions/${v.id}/download`)).status()).toBe(200); expect((await request.get(`/api/documents/versions/${v.id}/download`, { headers: { range: "bytes=99999-" } })).status()).toBe(416);
@@ -70,9 +78,10 @@ test("@db M8 SRCH: normalized global lookup, serial destination, advanced filter
 
 test("@db M8 UI: shared library upload, version preview, model connection and global dialog", async ({ page }, testInfo) => {
   await login(page.request); const f = await assemblyFixture(page.request), errors: string[] = []; page.on("pageerror", e => errors.push(e.message)); const title = `راهنمای رابط ${f.tag}`, image = await sharp({ create: { width: 80, height: 40, channels: 3, background: "#51a399" } }).png().toBuffer();
-  await page.goto("/documents"); await page.getByRole("button", { name: "سند مشترک جدید", exact: true }).click(); await page.getByLabel("عنوان سند", { exact: true }).fill(title); await page.getByLabel("فایل سند", { exact: true }).setInputFiles({ name: "ui-guide.png", mimeType: "image/png", buffer: image }); await page.getByLabel("توضیح سند (اختیاری)", { exact: true }).fill("شرح راهنمای مدل در رابط"); await page.getByLabel("دلیل ثبت نسخه", { exact: true }).fill("ثبت سند مشترک برای مدل"); await page.getByRole("button", { name: "ثبت نسخه سند", exact: true }).click();
+  await page.goto("/documents"); await page.getByRole("link", { name: "اسناد و فایل‌ها", exact: true }).click(); await page.getByRole("button", { name: "سند مشترک جدید", exact: true }).click(); await page.getByLabel("عنوان سند", { exact: true }).fill(title); await page.getByLabel("فایل سند", { exact: true }).setInputFiles({ name: "ui-guide.png", mimeType: "image/png", buffer: image }); await page.getByLabel("توضیح سند (اختیاری)", { exact: true }).fill("شرح راهنمای مدل در رابط"); await page.getByLabel("دلیل ثبت نسخه", { exact: true }).fill("ثبت سند مشترک برای مدل"); await page.getByRole("button", { name: "ثبت نسخه سند", exact: true }).click();
   await expect(page.getByRole("heading", { level: 2, name: title, exact: true })).toBeVisible(); await page.getByRole("button", { name: "پیش‌نمایش", exact: true }).click(); await expect(page.getByRole("dialog")).toBeVisible(); await expect(page.getByRole("dialog").getByRole("img")).toBeVisible(); await page.getByRole("button", { name: "بستن پیش‌نمایش", exact: true }).click();
-  await page.getByLabel("مدل‌های دریافت‌کننده راهنما", { exact: true }).selectOption([f.bom.productModelId]); await page.getByLabel("مرحله استفاده از راهنمای مدل", { exact: true }).selectOption("HW_INSTALL"); await page.getByLabel("دلیل اتصال سند", { exact: true }).fill("اتصال راهنما به مدل تولید"); await page.getByRole("button", { name: "اتصال نسخه انتخاب‌شده به هدف‌ها", exact: true }).click(); await page.getByText("سابقه اتصال‌های این سند", { exact: true }).click(); await expect(page.getByText(`نسخه ۱ · مدل PBH-M5-${f.tag} · HW_INSTALL`, { exact: true })).toBeVisible();
+  await page.getByText("ارتباط سند با سفارش، دستگاه و مرحله",{exact:true}).click();
+  await pickOption(page.getByLabel("مدل‌های دریافت‌کننده راهنما", { exact: true }), f.bom.productModelId); await pickOption(page.getByLabel("مرحله استفاده از راهنمای مدل", { exact: true }), "HW_INSTALL"); await page.getByLabel("دلیل اتصال سند", { exact: true }).fill("اتصال راهنما به مدل تولید"); await page.getByRole("button", { name: "اتصال نسخه انتخاب‌شده به هدف‌ها", exact: true }).click(); await page.getByText("سابقه اتصال‌های این سند", { exact: true }).click(); await expect(page.getByText(`نسخه ۱ · مدل PBH-M5-${f.tag} · HW_INSTALL`, { exact: true })).toBeVisible();
   await page.keyboard.press("Control+k"); const dialog = page.getByRole("dialog"); await expect(dialog).toBeVisible(); await dialog.getByLabel("نام بخش", { exact: true }).fill(f.units[0].identifier); await expect(dialog.getByRole("link", { name: new RegExp(f.units[0].identifier) })).toBeVisible(); await page.keyboard.press("Escape");
   await page.screenshot({ path: testInfo.outputPath("m8-documents.png"), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); expect(errors).toEqual([]);
 });

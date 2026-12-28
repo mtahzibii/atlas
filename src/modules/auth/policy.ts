@@ -1,6 +1,9 @@
 import { z } from "zod";
-export const permissionKeys = ["users.manage", "roles.manage", "audit.read", "settings.manage", "catalog.manage", "tested-parts.manage", "tested-parts.status", "production.manage", "production.control","parts.manage","parts.approve","parts.replace","parts.disposition","workflow.execute","workflow.approve","workflow.control","workflow.configure","checklists.configure","documents.manage"] as const;
+export const permissionKeys = ["users.manage", "roles.manage", "audit.read", "settings.manage", "catalog.manage", "tested-parts.manage", "tested-parts.status", "production.manage", "production.control","production.delivery","production.summary","checklists.reorder","parts.manage","parts.approve","parts.replace","parts.disposition","workflow.execute","workflow.approve","workflow.control","workflow.configure","checklists.configure","documents.manage"] as const;
 export type Permission = typeof permissionKeys[number];
+export function isSystemPermission(key:string) {
+  return ["users.manage","roles.manage","settings.manage","audit.read"].includes(key);
+}
 export type Actor = { id: string; username: string; displayName: string; roleCodes: string[]; permissions: string[]; sessionId: string };
 export function hasPermission(actor: Pick<Actor, "permissions">, permission: Permission) { return actor.permissions.includes(permission); }
 export const usernameSchema = z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9._-]{2,39}$/, "نام کاربری باید ۳ تا ۴۰ حرف لاتین، عدد، نقطه یا خط باشد و با حرف شروع شود.");

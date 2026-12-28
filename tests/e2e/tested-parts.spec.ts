@@ -1,3 +1,4 @@
+import { pickOption } from "./pick-option";
 import { randomUUID, createHash } from "node:crypto";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { assemblyFixture } from "./assembly-fixture";
@@ -50,9 +51,9 @@ test("@db TST-01..08: batch scanner UI, logs, filters, correction and Excel", as
     await login(admin); const fixture = await model(admin, suffix);
     await login(page.request, "hardware", process.env.SEED_DEMO_PASSWORD!); await page.goto("/tested-parts");
     await page.getByRole("button", { name: "ثبت قطعه تست‌شده", exact: true }).click();
-    await page.getByLabel("قطعه", { exact: true }).selectOption(fixture.category.id);
+    await pickOption(page.getByLabel("قطعه", { exact: true }), fixture.category.id);
     await expect(page.getByLabel("جستجوی مدل یا پارت‌نامبر")).toHaveCount(0);
-    await page.getByLabel("مدل قطعه", { exact: true }).selectOption(fixture.part.id);
+    await pickOption(page.getByLabel("مدل قطعه", { exact: true }), fixture.part.id);
     await page.getByLabel("تعداد قطعات").fill("3");
     const serials = [`SCAN-${suffix}-001`, `SCAN-${suffix}-002`, `SCAN-${suffix}-003`];
     await page.getByLabel("سریال ردیف 1", { exact: true }).fill(serials[0]); await page.getByLabel("سریال ردیف 1", { exact: true }).press("Enter");
@@ -61,7 +62,7 @@ test("@db TST-01..08: batch scanner UI, logs, filters, correction and Excel", as
     await expect(page.getByText("تکراری در همین گروه", { exact: true })).toBeVisible();
     await page.getByLabel("سریال ردیف 2", { exact: true }).fill(serials[1]); await page.getByLabel("سریال ردیف 2", { exact: true }).press("Enter");
     await expect(page.getByLabel("سریال ردیف 3", { exact: true })).toBeFocused(); await page.getByLabel("سریال ردیف 3", { exact: true }).fill(serials[2]);
-    await page.getByLabel("نتیجه ردیف 3", { exact: true }).selectOption("FAIL");
+    await pickOption(page.getByLabel("نتیجه ردیف 3", { exact: true }), "FAIL");
     const groupLog = Buffer.from("group burn-in passed\n"), partLog = Buffer.from("individual smart test passed\n");
     await expect(page.getByLabel("لاگ قطعه تست‌شده", { exact: true })).toHaveCount(0);
     await page.getByLabel("آیا لاگ تجمیعی وجود دارد؟", { exact: true }).check();
@@ -76,12 +77,13 @@ test("@db TST-01..08: batch scanner UI, logs, filters, correction and Excel", as
     expect(detail.batch.files[0].sha256).toBe(createHash("sha256").update(groupLog).digest("hex"));
     const download = await page.request.get(`/api/tested-parts/files/${detail.files[0].id}`); expect(download.status()).toBe(200); expect(await download.body()).toEqual(partLog); expect(download.headers()["content-disposition"]).toContain("attachment"); expect(download.headers()["x-content-type-options"]).toBe("nosniff");
     await page.goto(`/tested-parts?part=${first.id}`);
-    await page.getByLabel("نوع تغییر").selectOption("serial");
+    await page.getByText("اصلاح با ثبت سابقه",{exact:true}).click();
+    await pickOption(page.getByLabel("نوع تغییر"), "serial");
     let releaseRefresh = () => {}, refreshStarted = () => {};
     const refreshGate = new Promise<void>(resolve => { releaseRefresh = resolve; });
     const refreshPending = new Promise<void>(resolve => { refreshStarted = resolve; });
     const holdRefresh = async (route: import("@playwright/test").Route) => { refreshStarted(); await refreshGate; await route.continue(); };
-    await page.route("**/api/tested-parts/options", holdRefresh);
+    await page.route(/\/api\/tested-parts\?/, holdRefresh);
     try {
       await page.getByLabel("سریال اصلاح‌شده").fill(`${serials[0]}-FIX`); await page.getByLabel("دلیل تغییر", { exact: true }).fill("اصلاح اشتباه اسکن اولیه");
       const serialSaved = page.waitForResponse(r => r.url().endsWith(`/api/tested-parts/${first.id}`) && r.request().method() === "PATCH");
@@ -94,15 +96,16 @@ test("@db TST-01..08: batch scanner UI, logs, filters, correction and Excel", as
       // The updated heading is visible while the previous save still refreshes the list.
       await expect(page.getByLabel("نوع تغییر")).toBeDisabled();
       await expect(page.getByLabel("دلیل تغییر", { exact: true })).toBeDisabled();
-      await expect(page.getByLabel("انتخاب لاگ‌ها", { exact: true })).toBeDisabled();
+      await expect(page.getByLabel("انتخاب لاگ‌ها", { exact: true })).toHaveCount(0);
     } finally { releaseRefresh(); }
     await expect(page.getByRole("button", { name: "ثبت تغییر", exact: true })).toBeEnabled();
     await expect(page.getByLabel("دلیل تغییر", { exact: true })).toHaveValue("");
-    await page.unroute("**/api/tested-parts/options", holdRefresh);
-    await page.getByLabel("نوع تغییر").selectOption("status"); await page.getByLabel("وضعیت جدید").selectOption("QUARANTINE"); await page.getByLabel("دلیل تغییر", { exact: true }).fill("بررسی دوباره سلامت قطعه");
+    await page.unroute(/\/api\/tested-parts\?/, holdRefresh);
+    await pickOption(page.getByLabel("نوع تغییر"), "status"); await pickOption(page.getByLabel("وضعیت جدید"), "QUARANTINE"); await page.getByLabel("دلیل تغییر", { exact: true }).fill("بررسی دوباره سلامت قطعه");
     const statusSaved = page.waitForResponse(r => r.url().endsWith(`/api/tested-parts/${first.id}`) && r.request().method() === "PATCH");
     await page.getByRole("button", { name: "ثبت تغییر", exact: true }).click();
     const statusResponse = await statusSaved; expect(statusResponse.status(), await statusResponse.text()).toBe(200);
+    await page.getByText("تاریخچه قطعه",{exact:true}).click();
     await expect(page.getByText("بررسی دوباره سلامت قطعه", { exact: true })).toBeVisible();
     const filtered = await (await page.request.get(`/api/tested-parts?q=${suffix}&status=QUARANTINE`)).json(); expect(filtered.total).toBe(1);
     const exported = await page.request.get(`/api/tested-parts/export?q=${suffix}`); expect(exported.status()).toBe(200);

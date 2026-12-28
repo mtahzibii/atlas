@@ -1,3 +1,5 @@
+import { accountAccess } from "./access";
+import { cache } from "react";
 import { randomBytes, createHash } from "node:crypto";
 import { compare, hash } from "bcryptjs";
 import { cookies } from "next/headers";
@@ -55,19 +57,28 @@ export async function authenticate(input: unknown) {
 }
 
 // AUTH-04: always re-read active status and permissions, not a stale cookie claim.
-export async function currentActor(): Promise<Actor | null> {
+export const currentActor = cache(async function currentActor(): Promise<(Actor & { visibleMenus: string[] }) | null> {
   const token = (await cookies()).get(COOKIE_NAME)?.value;
   if(!token || !/^[a-f0-9]{64}$/.test(token)) return null;
   const db = getDb();
   const [session, security] = await Promise.all([
-    db.session.findUnique({where:{tokenHash:digest(token)},include:{user:{include:{roles:{include:{role:true}}}}}}),
+    db.session.findUnique({
+      where: { tokenHash: digest(token) },
+      select: {
+        id: true, revokedAt: true, expiresAt: true, lastSeenAt: true,
+        user: { select: {
+          id: true, active: true, username: true, displayName: true,
+          roles: { select: { role: true } },
+        } },
+      },
+    }),
     getSecurity(db),
   ]);
   if(!session || !sessionIsValid(session,security.idleMinutes)) return null;
   const user = session.user;
   return {id:user.id,username:user.username,displayName:user.displayName,sessionId:session.id,
-    roleCodes:user.roles.map(r=>r.role.code), permissions:[...new Set(user.roles.flatMap(r=>r.role.permissions))]};
-}
+    ...accountAccess(user)};
+});
 export async function requireActor(permission?: Permission) {
   const actor = await currentActor();
   if(!actor) throw new AppError("نشست پایان یافته است؛ دوباره وارد شوید.",401);

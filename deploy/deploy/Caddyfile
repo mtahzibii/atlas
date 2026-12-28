@@ -1,0 +1,14 @@
+{
+    default_sni {$ATLAS_HOST}
+}
+
+https://{$ATLAS_HOST} {
+    import /etc/caddy/tls/{$ATLAS_TLS_MODE}.caddy
+    encode gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy same-origin
+        -Server
+    }
+    reverse_proxy app:3000
+}

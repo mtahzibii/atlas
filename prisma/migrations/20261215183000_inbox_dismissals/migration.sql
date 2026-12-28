@@ -1,0 +1,6 @@
+CREATE TABLE "InboxDismissal" (
+  "userId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "messageId" TEXT NOT NULL,
+  "dismissedAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("userId", "messageId")
+);

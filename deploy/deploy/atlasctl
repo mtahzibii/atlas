@@ -1,0 +1,271 @@
+#!/usr/bin/env bash
+# Production operator tool. Run on Linux with Docker Compose v2.
+set -Eeuo pipefail
+umask 077
+cd -- "$(dirname -- "$0")/.."
+root=$PWD
+envfile="$root/.env.production"
+base_image=hpds-atlas:1.4.0-production.1
+project=atlas-production
+die(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+log(){ printf '%s\n' "$*" >&2; }
+usage(){
+  cat <<'HELP'
+atlasctl init HOST [internal|public] [principal-username]
+atlasctl build
+atlasctl save-images PATH.tar
+atlasctl load-images PATH.tar
+atlasctl import BACKUP_DIR     # first transfer; current app must not be running
+atlasctl start                 # validate migrations + data, start app/proxy
+atlasctl status
+atlasctl logs
+atlasctl check
+atlasctl backup [DIRECTORY]    # brief coordinated maintenance window
+atlasctl upgrade IMAGE         # image already built/loaded; snapshot before migration
+atlasctl rollback BACKUP_DIR --confirm # restore backed up image + data into NEW volumes
+atlasctl ca OUTPUT.crt         # internal TLS only, distribute to trusted clients
+HELP
+}
+valid_host(){ [[ "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*[a-zA-Z0-9]$ && "$1" != *..* ]]; }
+valid_image(){ [[ "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]*:[a-zA-Z0-9][a-zA-Z0-9._-]*$ && "$1" != *:latest ]]; }
+value(){
+  local out
+  out=$(grep -m1 "^$1=" "$envfile") || die "Missing $1 in configuration"
+  printf '%s\n' "${out#*=}"
+}
+# Do not source dotenv: it is data, never shell code.
+dc(){
+  (unset ATLAS_WEB_PASSWORD ATLAS_BIND_IP ATLAS_IMAGE ATLAS_HOST ATLAS_TLS_MODE ATLAS_DB_VOLUME ATLAS_STORAGE_VOLUME POSTGRES_PASSWORD SEED_ADMIN_USERNAME COMPOSE_PROJECT_NAME COMPOSE_FILE
+   docker compose --project-name "$project" --env-file "$envfile" -f "$root/compose.production.yaml" "$@")
+}
+write_state(){
+  valid_image "$1" || die "Expected a versioned image tag"
+  [[ "$2" =~ ^atlas_prod_db_[a-zA-Z0-9_-]+$ && "$3" =~ ^atlas_prod_storage_[a-zA-Z0-9_-]+$ ]] || die "Invalid volume name"
+  local tmp
+  tmp=$(mktemp "$root/.env.production.XXXXXX")
+  awk -v img="$1" -v db="$2" -v storage="$3" '
+  /^ATLAS_IMAGE=/{print "ATLAS_IMAGE=" img;next}
+  /^ATLAS_DB_VOLUME=/{print "ATLAS_DB_VOLUME=" db;next}
+  /^ATLAS_STORAGE_VOLUME=/{print "ATLAS_STORAGE_VOLUME=" storage;next}
+  {print}' "$envfile" > "$tmp"
+  mv -f -- "$tmp" "$envfile"
+}
+running(){ [[ -n "$(dc ps --status running -q "$1")" ]]; }
+ensure_image(){
+  valid_image "$1" || die "Expected versioned image tag, not latest"
+  docker image inspect "$1" >/dev/null 2>&1 || die "Image $1 not available. Build or load it first."
+}
+maint(){
+  (export DATABASE_URL="postgresql://atlas:$(value POSTGRES_PASSWORD)@postgres:5432/atlas?schema=public"
+   dc run --rm --no-deps -T -e DATABASE_URL app "$@")
+}
+grant_web(){
+  local pw
+  pw=$(value ATLAS_WEB_PASSWORD)
+  [[ "$pw" =~ ^[a-f0-9]{64}$ ]] || die "Invalid web password"
+  dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U atlas -d atlas <<SQL
+SELECT 'CREATE ROLE atlas_web LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='atlas_web') \gexec
+ALTER ROLE atlas_web WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '$pw';
+GRANT USAGE ON SCHEMA public TO atlas_web;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO atlas_web;
+REVOKE ALL ON TABLE public._prisma_migrations FROM atlas_web;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO atlas_web;
+SQL
+}
+check_data(){
+  maint npm run db:deploy
+  grant_web
+  dc run --rm --no-deps -T app node deploy/image-check.mjs
+}
+start(){
+  stop_app
+  dc up -d --wait --wait-timeout 120 postgres
+  check_data
+  dc up -d --wait --wait-timeout 180 app
+  dc up -d --wait --wait-timeout 120 proxy
+  log "Atlas available at https://$(value ATLAS_HOST)"
+}
+stop_app(){
+  dc stop proxy app
+}
+backup_dir(){
+  printf '%s/backups/%s-%s\n' "$root" "$(date -u +%Y%m%dT%H%M%SZ)" "$RANDOM"
+}
+# Pause writers before both snapshots. The DB remains online.
+snapshot(){
+  local dir=$1
+  [[ ! -e "$dir" ]] || die "Backup destination already exists"
+  mkdir -p -- "$dir"
+  dir=$(realpath -- "$dir")
+  local image
+  image=$(value ATLAS_IMAGE); ensure_image "$image"
+  local id
+  id=$(docker image inspect --format '{{.Id}}' "$image")
+  if running app; then
+    [[ "$(docker inspect --format '{{.Image}}' "$(dc ps -q app)")" = "$id" ]] || die "Running image differs from configured image"
+  fi
+  docker volume inspect "$(value ATLAS_DB_VOLUME)" "$(value ATLAS_STORAGE_VOLUME)" >/dev/null ||
+    die "Current data volumes missing; refusing to back up an empty installation"
+  dc up -d --wait --wait-timeout 120 postgres
+  stop_app
+  dc exec -T postgres pg_dump --format=custom -U atlas -d atlas > "$dir/atlas.dump"
+  dc exec -T postgres pg_restore --list < "$dir/atlas.dump" >/dev/null
+  dc run --rm --no-deps -T app tar -czf - -C /app/storage . > "$dir/storage.tar.gz"
+  tar -tzf "$dir/storage.tar.gz" >/dev/null
+  printf '%s\n' "$image" > "$dir/image.txt"
+  printf '%s\n' "$id" > "$dir/image-id.txt"
+  (cd "$dir"; sha256sum atlas.dump storage.tar.gz image.txt image-id.txt > SHA256SUMS)
+  log "Backup completed: $dir"
+}
+verify_backup(){
+  local dir=$1
+  [[ ( -f "$dir/atlas.dump" || -f "$dir/atlas.json.gz" ) && -f "$dir/storage.tar.gz" && -f "$dir/SHA256SUMS" && -f "$dir/image.txt" ]] ||
+    die "Backup is incomplete"
+  [[ ! -f "$dir/atlas.dump" || ! -f "$dir/atlas.json.gz" ]] || die "Ambiguous database format"
+  local expected
+  if [[ -f "$dir/atlas.json.gz" && ! -f "$dir/atlas.dump" ]]; then
+    expected=$(cd "$dir"; sha256sum atlas.json.gz storage.tar.gz image.txt)
+  else
+  expected=$(cd "$dir"; if [[ -f image-id.txt ]]; then sha256sum atlas.dump storage.tar.gz image.txt image-id.txt; else sha256sum atlas.dump storage.tar.gz image.txt; fi)
+  fi
+  [[ "$expected" = "$(tr -d '\r' < "$dir/SHA256SUMS")" ]] || die "Backup checksums mismatch"
+  tar -tzf "$dir/storage.tar.gz" >/dev/null
+  # Only standard files and directories in trusted Atlas snapshots.
+  if ! tar -tvzf "$dir/storage.tar.gz" | awk 'substr($0,1,1)!="d" && substr($0,1,1)!="-"{bad=1} END{exit bad?1:0}'; then die "Unsupported storage archive entries"; fi
+  if ! tar -tzf "$dir/storage.tar.gz" | awk '/^\// || /(^|\/)\.\.(\/|$)/{bad=1} END{exit bad?1:0}'; then die "Unsafe storage archive paths"; fi
+  local target
+  target=$(tr -d '\r\n' < "$dir/image.txt")
+  ensure_image "$target"
+  if [[ -f "$dir/image-id.txt" ]]; then
+    [[ "$(docker image inspect --format '{{.Id}}' "$target")" = "$(tr -d '\r\n' < "$dir/image-id.txt")" ]] ||
+      die "Backup image identity mismatch. Load the exact original image."
+  fi
+}
+restore_new(){
+  local dir target old_db old_storage suffix new_db new_storage
+  dir=$(realpath -- "$1")
+  verify_backup "$dir"
+  target=$(tr -d '\r\n' < "$dir/image.txt")
+  old_db=$(value ATLAS_DB_VOLUME); old_storage=$(value ATLAS_STORAGE_VOLUME)
+  suffix="$(date -u +%Y%m%dT%H%M%SZ)_$RANDOM"
+  new_db="atlas_prod_db_$suffix"; new_storage="atlas_prod_storage_$suffix"
+  if docker volume inspect "$new_db" >/dev/null 2>&1 || docker volume inspect "$new_storage" >/dev/null 2>&1; then die "Generated volume already exists"; fi
+  stop_app
+  dc stop postgres
+  log "Preserved previous volumes: $old_db $old_storage"
+  # A new empty DB and storage are allocated. Existing volumes are never deleted.
+  write_state "$target" "$new_db" "$new_storage"
+  dc up -d --wait --wait-timeout 120 postgres
+  if [[ -f "$dir/atlas.dump" ]]; then
+    dc exec -T postgres pg_restore --no-owner --no-acl --exit-on-error --single-transaction -U atlas -d atlas < "$dir/atlas.dump"
+  else
+    maint node deploy/transfer.mjs prepare /tmp
+    maint npm run db:deploy
+  fi
+  dc run --rm --no-deps -T app sh -ec 'test -z "$(ls -A /app/storage)"; tar --no-same-owner -xzf - -C /app/storage; chmod -R u+rwX /app/storage' < "$dir/storage.tar.gz"
+  if [[ -f "$dir/atlas.json.gz" ]]; then
+    maint sh -ec 'cat > /tmp/atlas.json.gz; node deploy/transfer.mjs restore /tmp' < "$dir/atlas.json.gz"
+  fi
+  start
+}
+cmd=${1:-help}; shift || true
+case "$cmd" in help|-h|--help) usage; exit 0;; esac
+command -v docker >/dev/null || die "Install Docker Engine and Compose v2"
+docker compose version >/dev/null || die "Compose v2 required"
+command -v flock >/dev/null || die "Install util-linux (flock)"
+exec 9>"$root/.atlas-operation.lock"
+flock -n 9 || die "Another Atlas operation is running"
+if [[ "$cmd" == init ]]; then
+  [[ ! -e "$envfile" ]] || die "$envfile already exists"
+  host=${1:-}; mode=${2:-internal}; principal=${3:-admin}
+  valid_host "$host" || die "Supply the DNS name or IP without https://"
+  [[ "$mode" == internal || "$mode" == public ]] || die "TLS mode must be internal or public"
+  [[ "$principal" =~ ^[a-z0-9_.-]+$ ]] || die "Invalid principal username"
+  bind_ip=0.0.0.0; if [[ "$mode" == internal ]]; then bind_ip=$host; awk -F. 'NF!=4{exit 1}{for(i=1;i<=4;i++)if($i!~/^[0-9]+$/||$i>255)exit 1}' <<< "$host" && [[ "$host" != 0.0.0.0 ]] || die "Enter the server IPv4 address"; fi
+  password=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+  [[ ${#password} == 64 ]] || die "Password generation failed"
+  cat > "$envfile" <<EOF
+ATLAS_HOST=$host
+ATLAS_BIND_IP=$bind_ip
+ATLAS_TLS_MODE=$mode
+SEED_ADMIN_USERNAME=$principal
+POSTGRES_PASSWORD=$password
+ATLAS_WEB_PASSWORD=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+ATLAS_IMAGE=$base_image
+ATLAS_DB_VOLUME=atlas_prod_db_initial
+ATLAS_STORAGE_VOLUME=atlas_prod_storage_initial
+EOF
+  chmod 600 "$envfile"
+  log "Configuration created. Next: atlasctl build, then atlasctl import BACKUP_DIR."
+  exit 0
+fi
+[[ -f "$envfile" ]] || die "Run atlasctl init first"
+[[ "$(value POSTGRES_PASSWORD)" =~ ^[a-f0-9]{64}$ ]] || die "Expected generated DB password"
+valid_host "$(value ATLAS_HOST)" || die "Invalid configured host"
+[[ "$(value ATLAS_TLS_MODE)" =~ ^(internal|public)$ ]] || die "Invalid TLS mode"
+valid_image "$(value ATLAS_IMAGE)" || die "Invalid image"
+[[ "$(value ATLAS_DB_VOLUME)" =~ ^atlas_prod_db_[a-zA-Z0-9_-]+$ && "$(value ATLAS_STORAGE_VOLUME)" =~ ^atlas_prod_storage_[a-zA-Z0-9_-]+$ ]] || die "Invalid configured volume names"
+case "$cmd" in
+  build)
+    image=$(value ATLAS_IMAGE)
+    if docker image inspect "$image" >/dev/null 2>&1; then die "Image already exists; preserve its immutable tag"; fi
+    dc pull postgres proxy
+    docker build --pull --tag "$image" -f "$root/Dockerfile.production" "$root"
+    ;;
+  save-images)
+    [[ $# == 1 && ! -e "$1" ]] || die "Choose a new absolute tar filename"
+    ensure_image "$(value ATLAS_IMAGE)"
+    docker image save -o "$1" "$(value ATLAS_IMAGE)" postgres:17-alpine caddy:2-alpine
+    ;;
+  load-images)
+    [[ $# == 1 && -f "$1" ]] || die "Supply the trusted Docker image archive"
+    docker image load -i "$1"
+    ensure_image "$(value ATLAS_IMAGE)"
+    ;;
+  import)
+    [[ $# == 1 ]] || die "Supply backup directory"
+    if running app || running proxy; then die "Instance is running; use rollback for an intentional replacement"; fi
+    # Initial import only; any later replacement uses rollback with a pre-restore snapshot.
+    if docker volume inspect "$(value ATLAS_DB_VOLUME)" >/dev/null 2>&1; then die "Existing installation detected; use rollback"; fi
+    restore_new "$1"
+    ;;
+  start) ensure_image "$(value ATLAS_IMAGE)"; start;;
+  status) dc ps;;
+  logs) flock -u 9; dc logs --tail=100 -f app proxy postgres;;
+  check) dc run --rm --no-deps -T app node deploy/image-check.mjs;;
+  backup)
+    app_running=false; proxy_running=false
+    if running app; then app_running=true; fi
+    if running proxy; then proxy_running=true; fi
+    snapshot "${1:-$(backup_dir)}"
+    if $app_running; then dc up -d --wait --wait-timeout 180 app; fi
+    if $proxy_running; then dc up -d --wait --wait-timeout 120 proxy; fi
+    ;;
+  upgrade)
+    [[ $# == 1 ]] || die "Supply new immutable image tag"
+    ensure_image "$1"
+    [[ "$1" != "$(value ATLAS_IMAGE)" ]] || die "Already configured for that image"
+    snapshot "$(backup_dir)"
+    write_state "$1" "$(value ATLAS_DB_VOLUME)" "$(value ATLAS_STORAGE_VOLUME)"
+    # Failed migration leaves the proxy/app stopped. Restore the printed backup.
+    start
+    ;;
+  rollback)
+    [[ $# == 2 && "$2" == --confirm ]] || die "Roll back code AND data: rollback BACKUP_DIR --confirm"
+    original=$(realpath -- "$1"); verify_backup "$original"
+    # Preserve the latest data too, before recovering the older backup.
+    if running app; then
+      snapshot "$(backup_dir)"
+    else
+      log "App is stopped; retaining existing volumes as-is before recovery."
+    fi
+    restore_new "$original"
+    ;;
+  ca)
+    [[ $# == 1 ]] || die "Supply output certificate path"
+    [[ "$(value ATLAS_TLS_MODE)" == internal ]] || die "Only for internal TLS"
+    [[ ! -e "$1" ]] || die "Destination already exists"
+    dc exec -T proxy cat /data/caddy/pki/authorities/local/root.crt > "$1"
+    ;;
+  *) usage; die "Unknown operation: $cmd";;
+esac

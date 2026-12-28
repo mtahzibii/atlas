@@ -17,12 +17,12 @@ try {
     await transactionLock(tx,"atlas:admin-write");
     const roles = [
       {code:"ADMIN",name:"ادمین سامانه",permissions:[...permissionKeys]},
-      {code:"MANAGER",name:"مدیر تولید",permissions:["catalog.manage","tested-parts.manage","tested-parts.status","production.manage","production.control","parts.manage","parts.approve","parts.replace","parts.disposition","workflow.execute","workflow.approve","workflow.control","documents.manage"]},
+      {code:"MANAGER",name:"مدیر تولید",permissions:["checklists.reorder","catalog.manage","tested-parts.manage","tested-parts.status","production.manage","production.control","parts.manage","parts.approve","parts.replace","parts.disposition","workflow.execute","workflow.approve","workflow.control","documents.manage"]},
       {code:"PRODUCTION",name:"کارشناس تولید",permissions:["production.manage","parts.manage","parts.replace","workflow.execute","workflow.approve"]},
       {code:"HARDWARE",name:"کارشناس سخت‌افزار",permissions:["tested-parts.manage","tested-parts.status","parts.manage","parts.replace","parts.disposition","workflow.execute","workflow.approve"]},
       {code:"SOFTWARE",name:"کارشناس تست نرم‌افزار",permissions:["workflow.execute","workflow.approve"]},
       {code:"SUPPORT",name:"پشتیبانی فنی",permissions:["parts.replace","workflow.execute"]},
-      {code:"WAREHOUSE",name:"انباردار",permissions:["tested-parts.manage","tested-parts.status","parts.disposition"]},
+      {code:"WAREHOUSE",name:"انباردار",permissions:["production.delivery","tested-parts.manage","tested-parts.status","parts.disposition"]},
     ];
     for(const role of roles) {
       if(!await tx.role.findUnique({where:{code:role.code}})) {
@@ -30,7 +30,7 @@ try {
         await audit(tx,null,"SEED_CREATED","Role",created.id,undefined,created);
       }
     }
-    for(const purpose of purposeDefaults) await tx.productionPurpose.upsert({where:{code:purpose.code},create:purpose,update:{}});
+    await tx.productionPurpose.createMany({ data: purposeDefaults, skipDuplicates: true });
     const defaults = {unitIdentifiers:identifierDefaults,app:{name:"HPDS Atlas",timezone:"Asia/Tehran",milestone:"M8"},security:securityDefaults};
     for(const [key,value] of Object.entries(defaults)) {
       const before = await tx.systemSetting.findUnique({where:{key}});

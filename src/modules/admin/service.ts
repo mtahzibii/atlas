@@ -1,11 +1,12 @@
+import { accountAccess, principalName } from "@/modules/auth/access";
 import { hash } from "bcryptjs";
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { getDb } from "@/lib/db";
 import { AppError } from "@/lib/http";
 import { audit, setAuditActor } from "@/modules/audit/service";
-import { requireActor, userSelect, getSecurity } from "@/modules/auth/service";
-import { permissionKeys, securitySchema, type Actor, type Permission } from "@/modules/auth/policy";
+import { digest, requireActor, userSelect, getSecurity } from "@/modules/auth/service";
+import { isSystemPermission, securitySchema, type Actor, type Permission } from "@/modules/auth/policy";
 import { createUserSchema, userSchema, roleSchema, resetPasswordSchema } from "./schemas";
 import { transactionLock } from "@/lib/transaction-lock";
 
@@ -14,27 +15,25 @@ async function mutate<T>(actor:Actor, permission:Permission, operation:(tx:Prism
   return getDb().$transaction(async tx=>{
     await transactionLock(tx,"atlas:admin-write");
     const user = await tx.user.findUnique({where:{id:actor.id},include:{roles:{include:{role:true}}}});
-    if(!user?.active || !user.roles.some(r=>r.role.permissions.includes(permission))) throw new AppError("دسترسی شما تغییر کرده است؛ دوباره وارد شوید.",403);
+    if(!user?.active || !accountAccess(user).permissions.includes(permission)) throw new AppError("دسترسی شما تغییر کرده است؛ دوباره وارد شوید.",403);
     await setAuditActor(tx,actor.id);
     const result = await operation(tx);
-    if(!await tx.user.count({where:{active:true,roles:{some:{role:{code:"ADMIN"}}}}})) throw new AppError("حداقل یک ادمین فعال باید باقی بماند.");
+    if(!await tx.user.count({where:{username:principalName(),active:true,roles:{some:{role:{code:"ADMIN"}}}}})) throw new AppError("حداقل یک ادمین فعال باید باقی بماند.");
     return result;
   },{timeout:15000});
 }
 export async function overview() {
-  const actor = await requireActor();
-  const can = (key:Permission)=>actor.permissions.includes(key);
-  if(!permissionKeys.filter(p=>!["catalog.manage","tested-parts.manage","tested-parts.status","production.manage","production.control","parts.manage","parts.approve","parts.replace","parts.disposition","workflow.execute","workflow.approve","workflow.control","workflow.configure","checklists.configure","documents.manage"].includes(p)).some(can)) throw new AppError("دسترسی مدیریت ندارید.",403);
+  const actor = await requireActor("users.manage");
   const db = getDb();
-  return {permissions:actor.permissions,
-    users:can("users.manage") ? await db.user.findMany({select:userSelect,orderBy:{createdAt:"desc"}}):[],
-    roles:can("roles.manage")||can("users.manage") ? await db.role.findMany({orderBy:{name:"asc"}}):[],
-    security:can("settings.manage")?await getSecurity():null,
+  return {principalId:actor.id,permissions:actor.permissions,
+    users:await db.user.findMany({select:userSelect,orderBy:{createdAt:"desc"}}),
+    roles:await db.role.findMany({orderBy:{name:"asc"}}),
+    security:await getSecurity(),
   };
 }
 async function validRoles(tx:Prisma.TransactionClient, roleIds:string[]) {
   const unique = [...new Set(roleIds)];
-  if(await tx.role.count({where:{id:{in:unique}}}) !== unique.length) throw new AppError("یکی از نقش‌ها معتبر نیست.");
+  if(await tx.role.count({where:{id:{in:unique},code:{not:"ADMIN"}}}) !== unique.length) throw new AppError("یکی از نقش‌ها معتبر نیست.");
   return unique;
 }
 export async function saveUser(input:unknown,id?:string) {
@@ -43,6 +42,7 @@ export async function saveUser(input:unknown,id?:string) {
   const parsed = id ? userSchema.parse(input) : createUserSchema.parse(input);
   const passwordHash = "password" in parsed && typeof parsed.password === "string" ? await hash(parsed.password,12):undefined;
   return mutate(actor,"users.manage",async tx=>{
+    if(id===actor.id || parsed.username===principalName()) throw new AppError("حساب مدیر اصلی محافظت شده است. رمز خود را از بخش تغییر رمز عوض کنید.");
     const roleIds = await validRoles(tx,parsed.roleIds);
     const before = id ? await tx.user.findUnique({where:{id},select:userSelect}):undefined;
     if(id && !before) throw new AppError("کاربر پیدا نشد.",404);
@@ -61,6 +61,7 @@ export async function saveUser(input:unknown,id?:string) {
 export async function resetPassword(id:string,input:unknown) {
   z.string().uuid().parse(id);
   const actor = await requireActor("users.manage");
+  if(id===actor.id) throw new AppError("برای تغییر رمز خود از بخش تغییر رمز استفاده کنید.");
   const parsed = resetPasswordSchema.parse(input);
   const passwordHash = await hash(parsed.password,12);
   return mutate(actor,"users.manage",async tx=>{
@@ -80,11 +81,13 @@ export async function saveRole(input:unknown,id?:string) {
     const before = id?await tx.role.findUnique({where:{id}}):undefined;
     if(id && !before) throw new AppError("نقش پیدا نشد.",404);
     if(before && parsed.code !== before.code) throw new AppError("کد نقش پس از ایجاد تغییر نمی‌کند.");
-    if(parsed.code === "ADMIN" && (!before || permissionKeys.some(p=>!parsed.permissions.includes(p)))) throw new AppError("مجوزهای نقش ادمین اصلی قابل حذف نیستند.");
-    const data = {...parsed,permissions:[...new Set(parsed.permissions)]};
+    if(["ADMIN","SUPERADMIN","SUPER_ADMIN"].includes(parsed.code) || parsed.permissions.some(isSystemPermission)) throw new AppError("نقش و مجوزهای مدیر اصلی قابل واگذاری نیستند.",403);
+    const data = {...parsed,hiddenMenus:parsed.hiddenMenus?.filter(path=>path!=="/admin"),permissions:[...new Set(parsed.permissions)]};
     const after = id?await tx.role.update({where:{id},data}):await tx.role.create({data:{...data,createdById:actor.id}});
-    const users = await tx.userRole.findMany({where:{roleId:after.id},select:{userId:true}});
-    await tx.session.updateMany({where:{userId:{in:users.map(u=>u.userId)},revokedAt:null},data:{revokedAt:new Date()}});
+    if (before && (before.permissions.length !== after.permissions.length || before.permissions.some(p => !after.permissions.includes(p)))) {
+      const users = await tx.userRole.findMany({where:{roleId:after.id},select:{userId:true}});
+      await tx.session.updateMany({where:{userId:{in:users.map(u=>u.userId)},revokedAt:null},data:{revokedAt:new Date()}});
+    }
     await audit(tx,actor.id,id?"ROLE_UPDATED":"ROLE_CREATED","Role",after.id,before,after);
     return {id:after.id};
   });
@@ -105,4 +108,53 @@ export async function listAudit(query:unknown) {
   const where:Prisma.AuditEventWhereInput = q?{OR:[{action:{contains:q,mode:"insensitive"}},{entity:{contains:q,mode:"insensitive"}},{entityId:{contains:q}},{actor:{displayName:{contains:q}}},{actor:{username:{contains:q}}}]}:{};
   const [items,total] = await Promise.all([getDb().auditEvent.findMany({where,orderBy:[{createdAt:"desc"},{id:"desc"}],take:30,skip:(page-1)*30,include:{actor:{select:{username:true,displayName:true}}}}),getDb().auditEvent.count({where})]);
   return {items,total,page};
+}
+
+export async function accessStatus() {
+  const actor = await requireActor("settings.manage");
+  const db = getDb();
+  const {idleMinutes} = await getSecurity();
+  const now = new Date();
+  const [sessions,locks] = await Promise.all([
+    db.session.findMany({
+      where:{revokedAt:null,expiresAt:{gt:now},lastSeenAt:{gt:new Date(+now-idleMinutes*60000)},user:{active:true}},
+      select:{id:true,lastSeenAt:true,user:{select:{displayName:true,username:true}}},
+      orderBy:{lastSeenAt:"desc"},
+    }),
+    db.authThrottle.findMany({where:{lockedUntil:{gt:now}},select:{key:true,lockedUntil:true}}),
+  ]);
+  const locked = new Map(locks.map(lock=>[lock.key,lock.lockedUntil]));
+  const users = locks.length ? await db.user.findMany({where:{active:true},select:{id:true,username:true,displayName:true}}) : [];
+  return {
+    sessions:sessions.map(s=>({...s,current:s.id===actor.sessionId})),
+    locked:users.filter(u=>locked.has(digest(u.username))).map(u=>({...u,until:locked.get(digest(u.username))})),
+  };
+}
+
+export async function manageAccess(input:unknown) {
+  const actor = await requireActor("settings.manage");
+  const data = z.discriminatedUnion("action",[
+    z.object({action:z.literal("unlock"),userId:z.string().uuid()}),
+    z.object({action:z.literal("revoke"),sessionId:z.string().uuid()}),
+    z.object({action:z.literal("revokeOthers")}),
+  ]).parse(input);
+  return mutate(actor,"settings.manage",async tx=>{
+    if(data.action==="unlock"){
+      const user = await tx.user.findUniqueOrThrow({where:{id:data.userId}});
+      const key = digest(user.username);
+      await transactionLock(tx,`login:${key}`);
+      const result = await tx.authThrottle.updateMany({where:{key,lockedUntil:{gt:new Date()}},data:{failures:0,lockedUntil:null}});
+      if(!result.count) throw new AppError("حساب دیگر قفل نیست.",409);
+      await audit(tx,actor.id,"ACCOUNT_UNLOCKED","User",user.id);
+      return {count:result.count};
+    }
+    if(data.action==="revoke" && data.sessionId===actor.sessionId) throw new AppError("برای بستن نشست فعلی از گزینه خروج استفاده کنید.");
+    const now = new Date();
+    const result = await tx.session.updateMany({
+      where:{id:data.action==="revoke"?data.sessionId:{not:actor.sessionId},revokedAt:null,expiresAt:{gt:now}},
+      data:{revokedAt:now},
+    });
+    await audit(tx,actor.id,"SESSIONS_REVOKED","Session",data.action==="revoke"?data.sessionId:"others",undefined,{count:result.count});
+    return {count:result.count};
+  });
 }

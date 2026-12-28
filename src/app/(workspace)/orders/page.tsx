@@ -1,2 +1,5 @@
-import { ProductionWorkspace } from "@/modules/production/workspace";
-export default function OrdersPage() { return <ProductionWorkspace kind="orders"/>; }
+import { ProductionListPage } from "@/modules/production/list-page";
+
+export default function Page({ searchParams }: PageProps<"/orders">) {
+  return <ProductionListPage kind="orders" searchParams={searchParams}/>;
+}

@@ -1,0 +1,71 @@
+<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>انتقال اطلس ۱.۴.۰ به لینوکس</title>
+<style>body{font:16px/2 Vazirmatn,Tahoma,sans-serif;max-width:850px;padding:4%;margin:auto;color:#18354c}h1,h2{color:#15598c;line-height:1.55}h2{border-top:1px solid #d5e2ef;padding-top:18px}pre,code{direction:ltr;unicode-bidi:isolate;font:14px/1.7 Consolas,monospace}pre{background:#edf5fb;padding:12px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left}aside{background:#fff6dd;padding:12px}section,pre{break-inside:avoid}</style>
+<h1>انتقال HPDS Atlas به سرور داخلی لینوکس</h1>
+<p>نسخهٔ ۱.۴.۰ • بازبینی دوم • کد برنامه <code>6949e61</code> • استقرار <code>1.4.0-production.1</code></p>
+<aside>این بسته برای نصب اولیه روی سرور خالی است. قبل از انتقال نهایی، ثبت اطلاعات روی مبدأ را متوقف کنید. تغییرات پس از زمان تهیهٔ نسخه در آن وجود ندارند. اطلاعات دو سرور به صورت خودکار همگام نمی‌شود.</aside>
+<h2>۱. بررسی سرور</h2>
+<p>برای نمونه از <code>192.168.10.20</code> استفاده شده است. آن را با IP ثابتِ تنظیم‌شده روی کارت شبکهٔ سرور جایگزین کنید. به دامنه و DNS داخلی برای نام سامانه نیازی نیست. دسترسی شبکهٔ داخلی مجاز را به درگاه‌های ۴۴۳ و ۸۰ محدود کنید. پورت‌های ۳۰۰۰ و ۵۴۳۲ روی میزبان منتشر نمی‌شوند.</p>
+<p>روی لینوکس با معماری x86-64 به Docker Engine، افزونهٔ Compose با پشتیبانی از گزینهٔ <code>--wait</code>، Bash، ابزارهای پایهٔ لینوکس، tar، gzip، unzip و flock نیاز است. کاربر اجرا باید دسترسی به Docker داشته باشد. برنامه، PostgreSQL 17، ابزارهای Prisma، Chromium و Caddy در کانتینرها اجرا می‌شوند. ساخت اولیه به دسترسی به مخازن Docker، Debian، npm، Prisma و Playwright نیاز دارد.</p>
+<pre>cat /etc/os-release
+uname -m
+ip -br -4 addr
+df -h
+docker info
+docker compose version
+command -v bash flock tar gzip unzip sha256sum
+ss -lnt | grep -E ':(80|443) ' || true</pre>
+<h2>۲. انتخاب داده و انتقال</h2>
+<p>نسخهٔ همراه بسته در ۱۹ دسامبر ۲۰۲۶ ساعت ۱۲:۴۳:۱۸ UTC گرفته شده و شامل ۷۶ مشتری، ۱۹۲ سفارش، ۱۹۲ دستگاه، ۷ کاربر، صفر قطعهٔ تست‌شده و ۲۱۵ فایل است. داده‌ها از ۴۷ جدول برنامه صادر شده‌اند. تاریخچهٔ فنی Prisma با اجرای ۲۶ migration روی مقصد بازسازی می‌شود.</p>
+<p>آرشیو را با SCP به پوشهٔ خانگی حساب نصب منتقل کنید. کلید را جداگانه و از مسیر امن به همان سرور برسانید. کلید در کامپیوتر ویندوزی در مسیر زیر قرار دارد.</p>
+<pre>E:\Atlas\Atlas_codebase\.cache\Atlas-transfer-140.key</pre>
+<p>در لینوکس در پوشهٔ خانگی حساب نصب اجرا کنید. فایل کلید را در مسیر <code>~/Atlas-transfer-140.key</code> قرار دهید. از مسیر تازه و اختصاصی استفاده کنید.</p>
+<pre>cd "$HOME"
+umask 077
+chmod 600 Atlas-transfer-140.key
+unzip Atlas-1.4.0-Production.zip
+cd Atlas-1.4.0-Production
+sha256sum -c SHA256SUMS
+tar -xzf Atlas-source.tar.gz
+cd atlas
+bash -n deploy/atlasctl
+bash -n deploy/install.sh</pre>
+<p>اگر اطلاعات جدیدی روی مبدأ ثبت شده، نسخهٔ همراه بسته را وارد نکنید. برای تهیهٔ بکاپ نهایی با Docker Desktop فعال، فقط برنامه و سایر نویسنده‌ها را متوقف کنید و PostgreSQL را روشن بگذارید. فایل <code>deploy/export-windows.ps1</code> را از سورس بسته در مسیر <code>E:\Atlas</code> کپی کنید. سپس در PowerShell اجرا کنید.</p>
+<pre>cd E:\Atlas\Atlas_codebase
+&amp; E:\Atlas\export-windows.ps1 -SourceStopped -Destination E:\Atlas\Atlas-Final</pre>
+<p>پوشهٔ <code>Atlas-Final</code> حاوی دادهٔ حساس و بدون رمزگذاری است. از مسیر امن آن را با دسترسی محدود به پوشهٔ خانگی روی سرور ببرید. تا پایان پذیرش، مبدأ را فقط برای بازگشت نگه دارید.</p>
+<h2>۳. نصب با یکی از دو روش</h2>
+<p>الف) برای نسخهٔ رمزگذاری‌شدهٔ همین بسته، از داخل پوشهٔ <code>atlas</code> دستور زیر را اجرا کنید. راه‌انداز کلید را از ورودی می‌خواند، تصویر را می‌سازد، داده‌ها را در Volumeهای تازه وارد می‌کند، فایل‌ها و PDF را بررسی می‌کند و گواهی عمومی را تحویل می‌دهد.</p>
+<pre>bash deploy/install.sh 192.168.10.20 "$HOME/Atlas-transfer-140.key"</pre>
+<p>ب) فقط برای بکاپ جدید PowerShell، به جای روش الف، اجرا کنید.</p>
+<pre>bash deploy/atlasctl init 192.168.10.20 internal admin
+bash deploy/atlasctl build
+bash deploy/atlasctl import "$HOME/Atlas-Final"
+bash deploy/atlasctl check
+bash deploy/atlasctl ca "$PWD/../Atlas-root.crt"</pre>
+<p>برای هر دو روش حساب مدیر اصلی <code>admin</code> در نظر گرفته شده است. از نام کاربری و رمزهای فعلی استفاده کنید. فایل <code>.env.production</code> خودکار تولید می‌شود و حاوی رمزهای خصوصی مقصد است. از اجرای seed، reset، دستور <code>down -v</code> یا اجرای مستقیم Compose پیش از import خودداری کنید.</p>
+<h2>۴. سرور بدون اینترنت</h2>
+<p>ایمیج آماده در ZIP نیست. روی یک میزبان لینوکسی متصل به اینترنت با معماری یکسان، فقط از سورس استخراج‌شده، بدون انتقال داده یا کلید، اجرا کنید.</p>
+<pre>bash deploy/atlasctl init 192.168.10.20 internal admin
+bash deploy/atlasctl build
+bash deploy/atlasctl save-images "$HOME/atlas-images.tar"
+cd "$HOME"
+sha256sum atlas-images.tar &gt; atlas-images.sha256</pre>
+<p>دو فایل حاصل را به سرور مقصد منتقل کنید. در پوشهٔ <code>atlas</code> روی مقصد اجرا کنید. در روش الف اکنون دستور نصب را اجرا کنید. در روش ب مستقیماً از دستور import ادامه دهید.</p>
+<pre>(cd "$HOME" &amp;&amp; sha256sum -c atlas-images.sha256)
+bash deploy/atlasctl init 192.168.10.20 internal admin
+bash deploy/atlasctl load-images "$HOME/atlas-images.tar"</pre>
+<h2>۵. پذیرش و بازگشت</h2>
+<pre>bash deploy/atlasctl status
+bash deploy/atlasctl check
+curl --cacert ../Atlas-root.crt https://192.168.10.20/api/health
+bash deploy/atlasctl logs</pre>
+<p>با Ctrl+C از مشاهدهٔ لاگ خارج شوید. صحت اثرانگشت گواهی <code>Atlas-root.crt</code> را با سرور از کانال امن مقایسه کنید. فقط گواهی عمومی را از طریق مدیر شبکه به Trusted Root سیستم‌های مجاز اضافه کنید. کلید خصوصی Caddy را منتشر نکنید. سپس <code>https://192.168.10.20</code> را باز کنید. ورود، نقش‌ها، نسخهٔ داشبورد، تعداد دستگاه‌ها و سفارش‌ها، دانلود مدرک قبلی، بارگذاری آزمایشی و خروجی PDF و Excel را کنترل کنید. اگر خطا رخ داد ثبت جدید را آزاد نکنید. پوشه‌های <code>private-*</code> و بکاپ‌ها را محرمانه نگه دارید.</p>
+<p>در صورت شکست قبل از پذیرش، روی مقصد برنامه و پراکسی را متوقف و مبدأ قبلی را فعال کنید. در صورت ثبت داده روی مقصد ابتدا داده‌های جدید را حفظ و اختلافات را بررسی کنید.</p>
+<pre>docker compose -p atlas-production --env-file .env.production -f compose.production.yaml stop proxy app</pre>
+<h2>۶. نگهداری و به‌روزرسانی</h2>
+<pre>bash deploy/atlasctl backup
+bash deploy/atlasctl save-images "$HOME/atlas-images-140.tar"</pre>
+<p>بکاپ‌گیری نوشتن را کوتاه‌مدت متوقف می‌کند. مسیر چاپ‌شده، تصویر دقیق، تنظیمات خصوصی و اطلاعات CA را جداگانه در محلی امن نگهداری کنید. بکاپ شامل دیتابیس و storage است. برای ارتقا، ابتدا ایمیج جدید را بسازید یا بارگذاری کنید. نمونه‌های زیر فقط برای عملیات آینده‌اند. نام تصویر و مسیر واقعی بکاپ را جایگزین کنید.</p>
+<pre>bash deploy/atlasctl upgrade hpds-atlas:NEW_VERSION
+bash deploy/atlasctl rollback /absolute/path/to/backup --confirm</pre>
+<p>بازگشت، کد و داده را با هم به زمان بکاپ می‌برد و Volumeهای قبلی را حفظ می‌کند. برای بازیابی در سرور دیگر، ایمیج دارای همان شناسه را بارگذاری کنید. تغییرات پس از بکاپ را پیش از بازگشایی بررسی کنید.</p></html>

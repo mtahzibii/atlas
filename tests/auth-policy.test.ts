@@ -1,3 +1,4 @@
+import { menuPaths, visibleMenusForRoles } from "../src/modules/auth/workspace-menu";
 import { describe,expect,it } from "vitest";
 import { hasPermission, loginSchema, passwordSchema, securitySchema, sessionIsValid } from "../src/modules/auth/policy";
 import { redactAudit } from "../src/modules/audit/service";
@@ -37,3 +38,11 @@ describe("AUTH-04 / AUD-01",()=>{
   });
 });
 function nowDate(){return new Date("2026-11-26T00:00:00Z");}
+
+it("handles missing menu preferences and combines explicitly configured roles", () => {
+  const legacy = { role: {} };
+  expect(visibleMenusForRoles([legacy])).toEqual(menuPaths.filter(path => path !== "/checklists"));
+  expect(visibleMenusForRoles([{ role: { hiddenMenus: [] } }])).toEqual(menuPaths);
+  expect(visibleMenusForRoles([{ role: { hiddenMenus: ["/orders"] } }])).not.toContain("/orders");
+  expect(visibleMenusForRoles([legacy, { role: { hiddenMenus: ["/orders"] } }])).toEqual(menuPaths);
+});

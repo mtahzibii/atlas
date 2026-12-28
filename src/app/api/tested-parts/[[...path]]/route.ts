@@ -8,13 +8,15 @@ export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ path?: string[] }> };
 const filters = (request: Request) => Object.fromEntries([...new URL(request.url).searchParams].filter(([, value]) => value !== ""));
 export async function GET(request: Request, context: Context) { return api(async () => {
-  await requireActor(); const route = (await context.params).path ?? [];
+  const route = (await context.params).path ?? [];
   if (!route.length) return Response.json(await listTestedParts(filters(request)));
   if (route.length === 1 && route[0] === "options") return Response.json(await testedOptions());
+  await requireActor();
   if (route.length === 2 && route[0] === "files") return downloadLog(route[1]);
   if (route.length === 1 && route[0] === "export") {
-    const { items } = await listTestedParts(filters(request), true);
-    return new Response(new Uint8Array(await testedPartsWorkbook(items)), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="tested-parts.xlsx"' } });
+    const applied = filters(request);
+    const { items } = await listTestedParts(applied, true);
+    return new Response(new Uint8Array(await testedPartsWorkbook(items, applied)), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="tested-parts.xlsx"' } });
   }
   if (route.length === 1) return Response.json(await testedDetail(route[0]));
   throw new AppError("مسیر پیدا نشد.", 404);

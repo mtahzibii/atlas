@@ -1,3 +1,6 @@
+import { disabledEditions } from "./editions";
+import { ensureAvailable, retiredIds } from "./retirement";
+import { accountAccess } from "@/modules/auth/access";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
@@ -10,35 +13,45 @@ import { bomSchema, categorySchema, customerSchema, partSchema, productSchema, t
 
 export const contentHash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 // Share the M1 administration lock so role revocation cannot race a catalog write.
-export async function catalogMutation<T>(operation: (tx: Prisma.TransactionClient, actorId: string) => Promise<T>) {
+export async function catalogMutation<T>(operation: (tx: Prisma.TransactionClient, actorId: string, roles:string[]) => Promise<T>) {
   const actor = await requireActor("catalog.manage");
   return getDb().$transaction(async tx => {
     await transactionLock(tx, "atlas:admin-write");
     const current = await tx.user.findUnique({ where: { id: actor.id }, include: { roles: { include: { role: true } } } });
-    if (!current?.active || !current.roles.some(r => r.role.permissions.includes("catalog.manage"))) throw new AppError("دسترسی مدیریت کاتالوگ ندارید.", 403);
+    if (!current?.active || !accountAccess(current).permissions.includes("catalog.manage")) throw new AppError("دسترسی مدیریت کاتالوگ ندارید.", 403);
     await setAuditActor(tx, actor.id);
-    return operation(tx, actor.id);
+    return operation(tx, actor.id, accountAccess(current).roleCodes);
   }, { timeout: 60000 });
 }
 
 export async function catalogOverview() {
   const actor = await requireActor();
   const db = getDb();
+  const [removedCategories,removedParts,removedProducts,removedBoms]=await Promise.all((["categories","parts","products","boms"] as const).map(kind=>retiredIds(db,kind)));
   const [categories, parts, products, customers, boms, alternatives] = await Promise.all([
-    db.partCategory.findMany({ orderBy: { name: "asc" } }),
-    db.partModel.findMany({ orderBy: { partNumber: "asc" } }),
-    db.productModel.findMany({ orderBy: { partNumber: "asc" } }),
+    db.partCategory.findMany({ where:{id:{notIn:removedCategories}}, orderBy: { name: "asc" } }),
+    db.partModel.findMany({ where:{id:{notIn:removedParts}}, orderBy: { partNumber: "asc" } }),
+    db.productModel.findMany({ where:{id:{notIn:removedProducts}}, orderBy: { partNumber: "asc" } }),
     db.customer.findMany({ orderBy: { name: "asc" } }),
     db.bomVersion.findMany({ orderBy: { version: "desc" } }),
     db.partAlternative.findMany(),
   ]);
-  return { categories, parts, products, customers, boms, alternatives, canManage: actor.permissions.includes("catalog.manage") };
+  const latestVersions:Record<string,number>={};
+  for(const b of boms) latestVersions[b.productModelId] ??= b.version;
+  const hidden=new Set(removedBoms);
+  const disabled=await disabledEditions(db);
+  const standard=boms.filter(b=>!disabled.includes(b.version) && !hidden.has(b.id) && !b.customerId && !b.orderReference);
+  const configured=new Set(standard.map(b=>b.productModelId));
+  return { categories, parts, products:products.filter(p=>configured.has(p.id)),
+    unconfigured:actor.permissions.includes("catalog.manage")?products.filter(p=>!configured.has(p.id)):[],
+    customers, canImportV2:!disabled.includes(2), latestVersions, boms:standard, alternatives, canDelete:actor.roleCodes.includes("ADMIN"), canManage: actor.permissions.includes("catalog.manage") };
 }
 
 export async function saveCategory(input: unknown, id?: string) {
   const data = categorySchema.parse(input);
   if (id) z.string().uuid().parse(id);
   return catalogMutation(async (tx, actorId) => {
+    if(id) await ensureAvailable(tx,"categories",id);
     if (id && !await tx.partCategory.findUnique({ where: { id } })) throw new AppError("دسته پیدا نشد.", 404);
     return id ? tx.partCategory.update({ where: { id }, data }) : tx.partCategory.create({ data: { ...data, createdById: actorId } });
   });
@@ -48,10 +61,15 @@ export async function savePart(input: unknown, id?: string) {
   const { alternativeIds, ...data } = partSchema.parse(input);
   if (id) z.string().uuid().parse(id);
   return catalogMutation(async (tx, actorId) => {
+    if(id) await ensureAvailable(tx,"parts",id);
     const category = await tx.partCategory.findUnique({ where: { id: data.categoryId } });
     if (!category?.active) throw new AppError("دسته فعال را انتخاب کنید.");
     const before = id ? await tx.partModel.findUnique({ where: { id } }) : null;
     if (id && !before) throw new AppError("قطعه پیدا نشد.", 404);
+    if (data.companyCode) {
+      const owner = await tx.partModel.findUnique({ where: { companyCode: data.companyCode }, select: { id: true } });
+      if (owner && owner.id !== id) throw new AppError("این کد کالای شرکتی برای قطعه دیگری ثبت شده است.", 409);
+    }
     if (id && before?.categoryId !== data.categoryId && await tx.partAlternative.count({ where: { OR: [{ fromId: id }, { toId: id }] } })) throw new AppError("برای تغییر دسته، ابتدا ارتباط جایگزین‌های قطعه را حذف کنید.");
     const ids = [...new Set(alternativeIds)];
     if (id && ids.includes(id)) throw new AppError("قطعه نمی‌تواند جایگزین خودش باشد.");
@@ -70,6 +88,7 @@ export async function saveProduct(input: unknown, id?: string) {
   const data = productSchema.parse(input);
   if (id) z.string().uuid().parse(id);
   return catalogMutation(async (tx, actorId) => {
+    if(id) await ensureAvailable(tx,"products",id);
     const before = id ? await tx.productModel.findUnique({ where: { id } }) : null;
     if (id && !before) throw new AppError("محصول پیدا نشد.", 404);
     if (before && (before.unitType !== data.unitType || before.family !== data.family) && await tx.bomVersion.count({ where: { productModelId: id } })) throw new AppError("خانواده و نوع مدل دارای LOM قابل تغییر نیست.");
@@ -90,22 +109,36 @@ export async function saveCustomer(input: unknown, id?: string) {
   });
 }
 
-export async function publishBom(tx: Prisma.TransactionClient, actorId: string | null, input: unknown) {
+export async function publishBom(tx: Prisma.TransactionClient, actorId: string | null, input: unknown, initialEdition?: 2) {
   const data = bomSchema.parse(input);
   const product = await tx.productModel.findUnique({ where: { id: data.productModelId } });
   if (!product?.active) throw new AppError("مدل محصول فعال را انتخاب کنید.");
   const latest = await tx.bomVersion.findFirst({ where: { productModelId: product.id }, orderBy: { version: "desc" } });
   if ((latest?.version ?? 0) !== data.expectedLatestVersion) throw new AppError("نسخه LOM تغییر کرده است؛ اطلاعات را تازه کنید.", 409);
+  let sourceVersion: {id:string;version:number;revision:number} | undefined;
   if (data.derivedFromId) {
+    await ensureAvailable(tx,"boms",data.derivedFromId);
     const source = await tx.bomVersion.findUnique({ where: { id: data.derivedFromId } });
     if (source?.productModelId !== product.id) throw new AppError("نسخه مبدأ متعلق به این محصول نیست.");
+    if(source.customerId || source.orderReference) throw new AppError("فقط نسخه استاندارد قابل ویرایش است.");
+    sourceVersion = source;
   }
-  if (data.customerId && !await tx.customer.count({ where: { id: data.customerId, active: true } })) throw new AppError("مشتری فعال را انتخاب کنید.");
+  if(data.customerId || data.orderReference) throw new AppError("فقط انتشار نسخه استاندارد مجاز است.");
   const rows = await resolveBomRows(tx, data.rows);
-  const { expectedLatestVersion: _, rows: __, ...metadata } = data;
+  const { expectedLatestVersion: _, rows: __, publication, ...metadata } = data;
+  if (publication === "update" && !sourceVersion) throw new AppError("نسخه مورد نظر را انتخاب کنید.");
+  const previous = publication === "update" ? sourceVersion : undefined;
   const hash = contentHash({ ...metadata, rows });
-  const created = await tx.bomVersion.create({ data: { ...metadata, version: (latest?.version ?? 0) + 1, rows: rows as unknown as Prisma.InputJsonValue, contentHash: hash, createdById: actorId } });
-  await audit(tx, actorId, "BOM_PUBLISHED", "BomVersion", created.id, undefined, { productModelId: product.id, version: created.version, derivedFromId: data.derivedFromId, reason: data.reason });
+  const version=previous?.version ?? initialEdition ?? ((latest?.version ?? 0) + 1);
+  const unavailable=await disabledEditions(tx);
+  if(unavailable.includes(version) || (sourceVersion && unavailable.includes(sourceVersion.version)))
+    throw new AppError("نسخه LOM غیرفعال است. تنظیمات نسخه‌ها را بررسی کنید.",409);
+  const created = await tx.bomVersion.create({ data: { ...metadata, version, revision: previous ? previous.revision + 1 : 1, rows: rows as unknown as Prisma.InputJsonValue, contentHash: hash, createdById: actorId } });
+  if (previous) {
+    // Keep historical foreign keys intact and invalidate stale editors/order drafts atomically.
+    await tx.systemSetting.create({data:{key:"catalog.retired.boms."+previous.id,value:{actorId,replacedBy:created.id}}});
+  }
+  await audit(tx, actorId, previous ? "BOM_UPDATED" : "BOM_PUBLISHED", "BomVersion", created.id, undefined, { productModelId: product.id, version: created.version, derivedFromId: data.derivedFromId, reason: data.reason });
   return created;
 }
 export async function resolveBomRows(tx: Prisma.TransactionClient, input: z.output<typeof bomSchema>["rows"]) {

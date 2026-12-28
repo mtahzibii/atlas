@@ -1,4 +1,5 @@
 generator client {
+  previewFeatures = ["partialIndexes"]
   provider = "prisma-client"
   output = "../src/generated/prisma"
 }
@@ -14,8 +15,17 @@ model SystemSetting {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }
 
+model InboxDismissal {
+  userId String
+  messageId String
+  dismissedAt DateTime @default(now()) @db.Timestamptz(3)
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  @@id([userId, messageId])
+}
+
 // AUTH-01/02/03: no public registration, no physical user deletion.
 model User {
+  inboxDismissals InboxDismissal[]
   id String @id @default(uuid())
   username String @unique
   displayName String
@@ -65,6 +75,7 @@ model Role {
   code String @unique
   name String
   permissions String[]
+  hiddenMenus String[] @default(["/checklists"])
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
   createdById String?
@@ -133,6 +144,7 @@ model PartModel {
   categoryId String
   category PartCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   partNumber String @unique
+  companyCode String? @unique
   name String
   manufacturer String @default("")
   description String @default("")
@@ -161,6 +173,8 @@ model PartAlternative {
 }
 
 model Customer {
+  deletedAt DateTime? @db.Timestamptz(3)
+  archivedDevices ArchivedDevice[]
   id String @id @default(uuid())
   name String @unique
   code String? @unique
@@ -180,6 +194,7 @@ model Customer {
 }
 
 model ProductModel {
+  archivedDevices ArchivedDevice[]
   documentLinks DocumentLink[]
   id String @id @default(uuid())
   partNumber String @unique
@@ -215,7 +230,8 @@ model BomVersion {
   contentHash String
   createdById String?
   createdAt DateTime @default(now()) @db.Timestamptz(3)
-  @@unique([productModelId, version])
+  revision Int @default(1)
+  @@unique([productModelId, version, revision])
   orderLines ProductionOrderLine[]
   productionUnits ProductionUnit[]
 }
@@ -299,6 +315,7 @@ model TestLogFile {
 }
 
 model ProductionPurpose {
+  archivedDevices ArchivedDevice[]
   id String @id @default(uuid())
   code String @unique
   name String @unique
@@ -312,8 +329,10 @@ model ProductionPurpose {
 }
 
 model ProductionOrder {
+  productionNumber String? @unique(where: { deletedAt: null })
+  deletedAt DateTime? @db.Timestamptz(3)
   id String @id @default(uuid())
-  number String @unique
+  number String @unique(where: { deletedAt: null })
   customerId String?
   customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
   purposeId String
@@ -348,12 +367,14 @@ model ProductionOrderLine {
 }
 
 model ProductionUnit {
+  legacyLocations Json?
+  deletedAt DateTime? @db.Timestamptz(3)
   documentLinks DocumentLink[]
   id String @id @default(uuid())
-  identifier String @unique
+  identifier String @unique(where: { deletedAt: null })
   identifierYear Int
   identifierSequence Int
-  customerSerial String? @unique
+  customerSerial String? @unique(where: { deletedAt: null })
   orderId String
   order ProductionOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
   currentOrderId String?
@@ -396,7 +417,7 @@ model ProductionUnit {
   partsChanges UnitPartsChange[]
   testedInstallations TestedPart[] @relation("TestedInstallation")
   workflows WorkflowRun[]
-  @@unique([identifierYear, identifierSequence])
+  @@unique([identifierSequence], map: "ProductionUnit_active_sequence", where: { deletedAt: null })
   @@unique([parentId, expansionNumber])
   @@unique([orderLineId, ordinal])
   @@index([customerId, status])
@@ -450,6 +471,7 @@ model UnitPartsChange {
   baseVersion Int
   approvedVersion Int?
   rows Json
+  approvedRows Json?
   reason String
   status String @default("PENDING")
   requestedById String
@@ -769,4 +791,19 @@ model ProductionOrderFile {
   createdBy User @relation("OrderFileCreator", fields: [createdById], references: [id], onDelete: Restrict)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   @@unique([orderId, version])
+}
+
+model ArchivedDevice {
+  productionId Int @id
+  customerId String?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  productModelId String?
+  productModel ProductModel? @relation(fields: [productModelId], references: [id], onDelete: Restrict)
+  purposeId String?
+  purpose ProductionPurpose? @relation(fields: [purposeId], references: [id], onDelete: Restrict)
+  family String?
+  folders String[]
+  sheets Json
+  sourceHash String
+  @@index([customerId])
 }

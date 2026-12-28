@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320" viewBox="0 0 640 320" fill="none">
+  <defs>
+    <pattern id="mesh" patternUnits="userSpaceOnUse" width="40" height="40">
+      <path d="M.5 0v40M0 .5h40" stroke="#477ca6" stroke-opacity=".085"/>
+    </pattern>
+    <circle id="node" r="1.6"/>
+  </defs>
+  <rect width="640" height="320" fill="url(#mesh)"/>
+  <g transform="translate(.5 .5)">
+    <g fill="#4a83a0" opacity=".25">
+      <use href="#node" x="80" y="120"/>
+      <use href="#node" x="160" y="240"/>
+      <use href="#node" x="240" y="80"/>
+      <use href="#node" x="320" y="200"/>
+      <use href="#node" x="400" y="160"/>
+      <use href="#node" x="520" y="280"/>
+      <use href="#node" x="560" y="80"/>
+    </g>
+  </g>
+</svg>

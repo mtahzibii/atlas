@@ -23,7 +23,7 @@ export async function uploadFile(request: Request, stepId: string) {
   let name: string, title: string, description: string; try { name = safeLogName(decodeURIComponent(request.headers.get("x-file-name") ?? "")); title = z.string().trim().min(1).max(200).parse(decodeURIComponent(request.headers.get("x-file-title") ?? "")); description = z.string().trim().max(6000).parse(decodeURIComponent(request.headers.get("x-file-description") ?? "")); } catch { throw new AppError("نام، عنوان یا توضیح فایل معتبر نیست."); }
   // Authorize before accepting bytes, then check again under the write lock after streaming.
   const preliminary = await getDb().workflowStep.findUnique({ where: { id: stepId } }); const actor = await requireActor("workflow.execute");
-  if (!preliminary || preliminary.performedById !== actor.id || preliminary.status !== "IN_PROGRESS" || !canRole(actor.roleCodes, (preliminary.definition as unknown as StepDefinition).executorRoles)) throw new AppError("بارگذاری فقط برای انجام‌دهنده مرحله در حال انجام مجاز است.", 403);
+  if (!preliminary || (preliminary.completionMode!=="HISTORICAL" && (preliminary.performedById !== actor.id || preliminary.status !== "IN_PROGRESS")) || !canRole(actor.roleCodes, (preliminary.definition as unknown as StepDefinition).executorRoles)) throw new AppError("بارگذاری فقط برای انجام‌دهنده مرحله در حال انجام مجاز است.", 403);
   const reader = request.body?.getReader(); if (!reader) throw new AppError("فایل خالی است.");
   const id = randomUUID(), root = storageRoot(), temporary = path.join(root, `${id}.upload`), destination = path.join(root, `${id}.bin`);
   await mkdir(root, { recursive: true }); const file = await open(temporary, "wx"); let size = 0, head = Buffer.alloc(0), mimeType = "application/octet-stream"; const hash = createHash("sha256");
@@ -39,17 +39,22 @@ export async function uploadFile(request: Request, stepId: string) {
     } finally { await file.close(); reader.releaseLock(); }
     await rename(temporary, destination);
     return await productionMutation("workflow.execute", async (tx, actorId) => {
-      const { step, unit, definition } = await stepRecord(tx, stepId, revision, unitRevision), actor = await workflowActor(tx, actorId);
-      if (step.status !== "IN_PROGRESS" || step.performedById !== actorId || !canRole(actor.roles, definition.executorRoles)) throw new AppError("مجوز بارگذاری مرحله تغییر کرده است.", 403);
+      const { step, unit, definition } = await stepRecord(tx, stepId, revision, unitRevision,false,true), actor = await workflowActor(tx, actorId);
+      const historical=step.completionMode==="HISTORICAL";
+      if ((historical ? step.key==="ORDER" : step.status !== "IN_PROGRESS" || step.performedById !== actorId) || !canRole(actor.roles, definition.executorRoles)) throw new AppError("مجوز بارگذاری مرحله تغییر کرده است.", 403);
+      const historicalParts = historical && step.key === "PARTS";
+      if (historicalParts && !(/\.xlsx$/i.test(name) && head.subarray(0,4).toString("hex")==="504b0304" || /\.xls$/i.test(name) && head.subarray(0,8).toString("hex")==="d0cf11e0a1b11ae1")) throw new AppError("فایل لیست قطعات باید اکسل باشد.");
+      if (!historicalParts && definition.fileEnabled === false) throw new AppError("بارگذاری فایل برای این مرحله فعال نیست.");
+      title = historicalParts ? "لیست قطعات سامانه" : definition.fileTitle || title;
       const saved = await tx.workflowFile.create({ data: { id, stepId, attempt: step.attempt, title, description, name, size, mimeType, sha256: hash.digest("hex"), createdById: actorId } });
-      await registerWorkflowFile(tx, saved);
-      await tx.workflowStep.update({ where: { id: stepId }, data: { revision: { increment: 1 } } });
+      if(!historical) await registerWorkflowFile(tx, saved);
+      if(!historical) await tx.workflowStep.update({ where: { id: stepId }, data: { revision: { increment: 1 } } });
       await workflowEvent(tx, actorId, step, unit, "FILE", title, { fileId: id, name, attempt: step.attempt }); await bumpWorkflow(tx, unit); return saved;
     });
   } catch (error) { await Promise.allSettled([unlink(temporary), unlink(destination)]); throw error; }
 }
 export async function downloadFile(id: string) {
-  await requireActor(); z.string().uuid().parse(id); const meta = await getDb().workflowFile.findUnique({ where: { id } }); if (!meta) throw new AppError("فایل پیدا نشد.", 404);
+  await requireActor(); z.string().uuid().parse(id); const meta = await getDb().workflowFile.findUnique({ where: { id,step:{run:{unit:{deletedAt:null}}} } }); if (!meta) throw new AppError("فایل پیدا نشد.", 404);
   const filename = path.join(storageRoot(), `${id}.bin`); try { if ((await stat(filename)).size !== meta.size) throw new Error(); } catch { throw new AppError("فایل روی دیسک موجود یا کامل نیست.", 404); }
   return new Response(Readable.toWeb(createReadStream(filename)) as ReadableStream, { headers: { "Content-Type": meta.mimeType, "Content-Length": String(meta.size), "Content-Disposition": `attachment; filename*=UTF-8''${attachmentName(meta.name)}`, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store" } });
 }

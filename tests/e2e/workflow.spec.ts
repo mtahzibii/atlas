@@ -20,7 +20,8 @@ async function installParts(request: APIRequestContext, f: Awaited<ReturnType<ty
 }
 async function firstTwo(executor: APIRequestContext, reviewer: APIRequestContext, f: Awaited<ReturnType<typeof assemblyFixture>>) {
   const id = f.units[0].id; await orderForm(executor, id); await installParts(executor, f);
-  for (const key of ["ORDER", "PARTS"]) { await operate(executor, id, key, "START"); await operate(executor, id, key, "SUBMIT"); await operate(reviewer, id, key, "APPROVE"); }
+  expect((await state(executor,id)).runs[0].steps[0]).toMatchObject({status:"APPROVED",completionMode:"DIRECT"});
+  await operate(executor,id,"PARTS","START"); await operate(executor,id,"PARTS","SUBMIT"); await operate(reviewer,id,"PARTS","APPROVE");
 }
 
 test("@db M6: authentication, role restrictions, claim races and self approval protection", async ({ request, playwright, baseURL }) => {
@@ -34,8 +35,11 @@ test("@db M6: authentication, role restrictions, claim races and self approval p
     const snapshot = await state(request, id), step = snapshot.runs[0].steps[0], body = { expectedRevision: step.revision, expectedUnitRevision: snapshot.unit.revision, action: "START", reason: "تلاش هم‌زمان برای گرفتن کار" };
     const race = await Promise.all([request, peer].map(r => r.post(`/api/workflow/steps/${step.id}`, { data: body }))); expect(race.map(r => r.status()).sort()).toEqual([200, 409]);
     const owner = race[0].status() === 200 ? request : peer, reviewer = owner === request ? peer : request;
-    await orderForm(request, id); await operate(owner, id, "ORDER", "SUBMIT"); await operate(owner, id, "ORDER", "APPROVE", {}, 400); await operate(reviewer, id, "ORDER", "APPROVE");
-    const approved = await state(request, id); expect(approved.runs[0].steps[0].performedById).not.toBe(approved.runs[0].steps[0].approvedById);
+    await orderForm(request, id); await operate(owner, id, "ORDER", "SUBMIT");
+    await installParts(owner,f);
+    await operate(owner,id,"PARTS","START"); await operate(owner,id,"PARTS","SUBMIT");
+    await operate(owner,id,"PARTS","APPROVE",{},400);await operate(reviewer,id,"PARTS","APPROVE");
+    const approved = await state(request, id); expect(approved.runs[0].steps[1].performedById).not.toBe(approved.runs[0].steps[1].approvedById);
   } finally { await peer.dispose(); }
 });
 
@@ -44,7 +48,9 @@ test("@db M6 FLOW: nine stages, evidence requirements, parallel branch and atomi
   try {
     await login(reviewer, "manager", process.env.SEED_DEMO_PASSWORD!);
     await operate(request, id, "HW_INSTALL", "START", {}, 400);
-    await operate(request, id, "ORDER", "START"); await operate(request, id, "ORDER", "SUBMIT", {}, 400); await orderForm(request, id); await operate(request, id, "ORDER", "SUBMIT"); await operate(reviewer, id, "ORDER", "APPROVE");
+    await operate(request,id,"ORDER","START"); await operate(request,id,"ORDER","SUBMIT");
+    expect((await state(request,id)).runs[0].steps[0]).toMatchObject({status:"APPROVED",completionMode:"DIRECT"});
+    await orderForm(request,id);
     await operate(request, id, "PARTS", "START"); await operate(request, id, "PARTS", "SUBMIT", {}, 400); await installParts(request, f); await operate(request, id, "PARTS", "SUBMIT"); await operate(reviewer, id, "PARTS", "APPROVE");
     await operate(request, id, "DOCUMENTS", "START"); // Runs before hardware/software completion.
     await operate(request, id, "FINAL", "START", {}, 400);
@@ -73,6 +79,11 @@ test("@db M6: stale submitted evidence, retry files, paused units and append-onl
     await operate(request, id, "HW_INSTALL", "START"); const firstFile = await uploadStageDocument(request, id, "HW_INSTALL"); await fillChecklist(request, id, "HW_INSTALL"); await operate(request, id, "HW_INSTALL", "SUBMIT", { notes: "نتیجه تلاش نخست" });
     const installed = await parts(request, id), component = installed.components.find((c: { physicalPartId: string | null }) => c.physicalPartId);
     await post(request, `/api/assembly/components/${component.id}`, { expectedRevision: installed.unit.revision, action: "REPLACE", partModelId: f.part.id, serial: `REPLACED-${f.tag}`, reasonCode: "FAILURE", reason: "تعویض پیش از تأیید بررسی" }, 200);
+    // The pending replacement has not changed the installed evidence yet.
+    const queued=await parts(request,id);
+    const change=queued.changes.find((row:{status:string})=>row.status==="PENDING");
+    expect(change).toBeDefined();
+    await post(reviewer,"/api/assembly/changes/"+change.id,{expectedRevision:queued.unit.revision,decision:"APPROVE",note:"تأیید تعویض قطعه"},200);
     await operate(reviewer, id, "HW_INSTALL", "APPROVE", {}, 409); await operate(reviewer, id, "HW_INSTALL", "REJECT", { reason: "تغییر قطعه؛ بررسی دوباره لازم است" });
     await operate(request, id, "HW_INSTALL", "START"); await operate(request, id, "HW_INSTALL", "SUBMIT", {}, 400);
     const retried = await state(request, id), step = retried.runs[0].steps.find((s: { key: string }) => s.key === "HW_INSTALL"); expect(step.attempt).toBe(2); expect(step.files[0].attempt).toBe(1); expect(step.events.some((e: { action: string }) => e.action === "REJECT")).toBe(true);
@@ -112,6 +123,6 @@ test("@db M8.1 UI: dashboard statistics and direct completion unlock the next st
   await expect(card.getByText("انجام شده",{exact:true})).toBeVisible();
   await expect(card.locator('input[type="file"]')).toHaveCount(0);
   const saved=await state(page.request,id);expect(saved.runs[0].steps[0].completionMode).toBe("DIRECT");expect(saved.runs[0].steps[0].approvedById).toBe(null);
-  const second=page.locator("#stage-"+saved.runs[0].steps[1].id);await second.locator("summary").first().click();await expect(second.getByRole("button",{name:"شروع مرحله",exact:true})).toHaveCount(0);await expect(second.getByRole("link",{name:"ثبت سریال قطعات",exact:true})).toHaveAttribute("href","/units/"+id+"?tab=parts");
+  const second=page.locator("#stage-"+saved.runs[0].steps[1].id);await second.locator("summary").first().click();await expect(second.getByRole("button",{name:"شروع مرحله",exact:true})).toHaveCount(0);await expect(second.getByRole("link",{name:"ثبت سریال قطعات",exact:true})).toHaveAttribute("href","/units/"+id+"?tab=parts&entry=serial");
   await expect(card.getByText("اسناد مشترک و نسخه‌های سند",{exact:true})).toHaveCount(0);await page.screenshot({path:testInfo.outputPath("direct-stage.png"),fullPage:true});
 });

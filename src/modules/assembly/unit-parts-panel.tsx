@@ -1,68 +1,136 @@
 "use client";
+import { modelDisplay } from "./model-display";
+import {PaginatedTable} from "@/components/ui/pagination";
+import {nodeLabels,suggestedNode,partNumberText,type PartNode} from "./nodes";
 import { LoadingState } from "@/components/ui/loading-state";
 import { Toast } from "@/components/toast";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, RefreshCw } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field, Select } from "@/modules/tested-parts/controls";
 import { requestJson } from "@/modules/auth/client";
-import { jalaliDate, persianDigits } from "@/lib/date";
-import { normalizeSerial } from "@/modules/tested-parts/policy";
-import { modelAllowed } from "./policy";
+import { persianDigits } from "@/lib/date";
 import { PlanEditor } from "./plan-editor";
-import { ComponentAction } from "./component-action";
-import { CameraScanner } from "./camera-scanner";
-import type { AssemblyData, Component, Match } from "./types";
-type Draft = { selected: boolean; partModelId: string; serial: string };
+import { Check, List, Pencil, X } from "lucide-react";
+import { serialSchema } from "../tested-parts/policy";
+import type { AssemblyData } from "./types";
 export function UnitPartsPanel({ unitId, onChanged }: { unitId: string; onChanged?: () => Promise<void> }) {
   const [data, setData] = useState<AssemblyData | null>(null), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false), [editing, setEditing] = useState(false);
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({}), [noneCounts, setNoneCounts] = useState<Record<string, number>>({}), [noneModels, setNoneModels] = useState<Record<string, string>>({}), [reason, setReason] = useState("ثبت اولیه قطعات دستگاه");
-  const [matches, setMatches] = useState<Match[]>([]), [checking, setChecking] = useState(false), [checkError, setCheckError] = useState(false), [cameraKey, setCameraKey] = useState<string | null>(null), [operation, setOperation] = useState<{ component: Component; action: string } | null>(null);
-  const version = useRef(0), inputs = useRef<Record<string, HTMLInputElement | null>>({});
-  const load = useCallback(async () => { const v = ++version.current; const value = await requestJson(`/api/assembly/units/${unitId}`); if (v === version.current) { setData(value); setDrafts({}); setNoneCounts({}); setNoneModels({}); } }, [unitId]);
-  useEffect(() => { setData(null); void load().catch(e => setError((e as Error).message)); return () => { version.current++; }; }, [load]);
-  async function run(path: string, body: unknown) { setBusy(true); setError(""); setNotice(""); try { const result = await requestJson(path, "POST", body); await load(); await onChanged?.(); setNotice(result.warnings ? `ثبت انجام شد؛ ${persianDigits(result.warnings)} قطعه بدون سابقه تست نصب شد.` : "عملیات قطعات و تاریخچه ثبت شد."); } catch (e) { setError((e as Error).message); throw e; } finally { setBusy(false); } }
-  const active = data?.components.filter(c => !c.removedAt) ?? [];
-  const slots = (data?.plan.rows ?? []).flatMap((row, ri) => {
-    const models = data!.models.filter(m => modelAllowed(row, m)), defaultModel = models.find(m => m.id === row.partModelId)?.id ?? models[0]?.id ?? "";
-    if (row.serialPolicy === "NONE") return [];
-    // Large configurable rows are entered in batches of up to 100 vacancies; no source quantity is truncated.
-    const vacant: number[] = []; for (let slot = 0; slot < row.quantity && vacant.length < 100; slot++) if (!active.some(c => c.rowKey === row.key && c.slot === slot)) vacant.push(slot);
-    return vacant.map(slot => ({ row, ri, slot, key: `${row.key}:${slot}`, models, value: drafts[`${row.key}:${slot}`] ?? { selected: false, partModelId: defaultModel, serial: "" } }));
-  });
-  const entries = slots.filter(s => s.value.selected).map(s => ({ rowKey: s.row.key, slot: s.slot, partModelId: s.value.partModelId, serial: normalizeSerial(s.value.serial) }));
-  for (const row of data?.plan.rows ?? []) if (row.serialPolicy === "NONE") {
-    const models = data!.models.filter(m => modelAllowed(row, m)), modelId = noneModels[row.key] ?? models.find(m => m.id === row.partModelId)?.id ?? models[0]?.id ?? "";
-    let count = noneCounts[row.key] ?? 0; for (let slot = 0; slot < row.quantity && count > 0; slot++) if (!active.some(c => c.rowKey === row.key && c.slot === slot)) { entries.push({ rowKey: row.key, slot, partModelId: modelId, serial: "" }); count--; }
+  const [edits,setEdits]=useState<Record<string,string>>({});
+  function closeEdit(key:string){
+    setEdits(current=>{const next={...current};delete next[key];return next;});
   }
-  const key = JSON.stringify(entries);
-  useEffect(() => {
-    let current = true; setMatches([]); setCheckError(false);
-    if (!entries.length || busy) { setChecking(false); return; }
-    setChecking(true); const timer = setTimeout(() => { void requestJson(`/api/assembly/units/${unitId}/check`, "POST", { entries: JSON.parse(key) }).then(r => { if (current) setMatches(r.matches); }).catch(() => { if (current) setCheckError(true); }).finally(() => { if (current) setChecking(false); }); }, 250);
-    return () => { current = false; clearTimeout(timer); };
-  }, [key, unitId, busy]); // key captures the serial/model/slot draft, without rechecking on unrelated renders.
-  const setDraft = (key: string, value: Draft) => setDrafts(current => ({ ...current, [key]: value }));
-  const onScan = useCallback((serial: string) => { if (!cameraKey) return; setDrafts(current => ({ ...current, [cameraKey]: { ...current[cameraKey], selected: true, serial: normalizeSerial(serial) } })); setCameraKey(null); requestAnimationFrame(() => inputs.current[cameraKey]?.focus()); }, [cameraKey]);
+  useEffect(()=>{setEdits({});},[unitId]);
+  const version=useRef(0);
+  const load = useCallback(async () => { const v = ++version.current; const value = await requestJson(`/api/assembly/units/${unitId}`); if (v === version.current) { setData(value);  } }, [unitId]);
+  useEffect(() => { setData(null); void load().catch(e => setError((e as Error).message)); return () => { version.current++; }; }, [load]);
+  async function run(path: string, body: unknown) { setBusy(true); setError(""); setNotice(""); try { const result = await requestJson(path, "POST", body); await load(); window.dispatchEvent(new Event("atlas-approvals")); await onChanged?.(); setNotice(result.pending ? "درخواست تغییر قطعه برای تأیید ارسال شد." : result.warnings ? `ثبت انجام شد؛ ${persianDigits(result.warnings)} قطعه بدون سابقه تست نصب شد.` : "عملیات قطعات و تاریخچه ثبت شد."); } catch (e) { setError((e as Error).message); throw e; } finally { setBusy(false); } }
   const locked = !!data?.unit.partsLockedAt || ["WAREHOUSE", "DELIVERED"].includes(data?.unit.status ?? "");
   const stopped = ["PAUSED", "CANCELLED"].includes(data?.unit.status ?? "");
-  return <div className="min-w-0 space-y-5">{error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-danger">{error}<Button type="button" variant="outline" className="mr-3" disabled={busy} onClick={() => void load().then(() => setError("")).catch(e => setError((e as Error).message))}>دریافت دوباره</Button></p>}{notice && <Toast message={notice}/>}
-    {!data ? <LoadingState message="در حال دریافت قطعات دستگاه…"/> : <>
-      <div className="panel space-y-3 p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">قطعات و سریال‌های دستگاه</h2><Button type="button" variant="outline" disabled={busy} onClick={() => void load().catch(e => setError((e as Error).message))}><RefreshCw size={16}/>تازه کردن قطعات</Button></div><p className="text-sm leading-8">{data.complete ? "تعداد قطعات الزامی دریافت شده است؛ تأیید مراحل تولید جداگانه انجام می‌شود." : `${persianDigits(data.missing.reduce((n, row) => n + row.missing, 0))} قطعه الزامی هنوز ثبت نشده است.`}</p>{data.missing.length > 0 && <p className="text-xs leading-7 text-warning">{data.missing.map(r => `${r.categoryName}: ${persianDigits(r.missing)}`).join(" · ")}</p>}<p className="text-xs leading-7 text-muted-foreground">نسخه تغییرات این دستگاه: {persianDigits(data.plan.version)}؛ LOM اصلی محفوظ است. سریال را اسکن یا تایپ کنید و Enter بزنید. نبود تست هشدار دارد؛ نصب فعال تکراری، قطعه معیوب و قرنطینه ذخیره نمی‌شوند.</p>{data.canManage && !stopped && <Button type="button" variant="outline" disabled={busy} onClick={() => setEditing(v => !v)}>درخواست تغییر لیست قطعات</Button>}</div>
-      {editing && <PlanEditor data={data} busy={busy} save={body => run(`/api/assembly/units/${unitId}/plan`, body)} cancel={() => setEditing(false)}/>}
-      {data.changes.some(c => c.status === "PENDING") && <section className="panel space-y-4 p-5"><h3 className="font-bold">درخواست‌های تغییر در انتظار تأیید</h3>{data.changes.filter(c => c.status === "PENDING").map(c => <div key={c.id} className="space-y-3 rounded-xl border border-border p-4 text-sm"><p>{c.requestedBy.displayName} · {jalaliDate(c.createdAt)}</p><p className="whitespace-pre-wrap leading-8">{c.reason}</p><details><summary className="cursor-pointer py-2">مشاهده لیست پیشنهادی</summary><pre className="overflow-auto whitespace-pre-wrap text-xs leading-7">{(c.rows as unknown as { categoryName: string; partNumber: string; quantity: number }[]).map(r => `${r.categoryName} / ${r.partNumber || "متغیر"} × ${persianDigits(r.quantity)}`).join("\n")}</pre></details>{data.canApprove && <DecisionForm busy={busy} decide={(decision, note) => run(`/api/assembly/changes/${c.id}`, { expectedRevision: data.unit.revision, decision, note })}/>}</div>)}</section>}
-      {data.canManage && !locked && !stopped && <form className="panel p-5" onSubmit={async e => { e.preventDefault(); try { await run(`/api/assembly/units/${unitId}/install`, { expectedRevision: data.unit.revision, entries, reason }); } catch {} }}><fieldset disabled={busy} className="m-0 min-w-0 space-y-4 border-0 p-0"><h3 className="font-bold">ثبت دریافت و نصب قطعات</h3><div className="overflow-x-auto"><table className="w-full text-right text-sm"><thead><tr>{["قطعه / جایگاه", "مدل مجاز", "سریال / تعداد", "ثبت"].map(label => <th key={label} className="p-3">{label}</th>)}</tr></thead><tbody>{slots.map((s, index) => { const match = matches[entries.findIndex(e => e.rowKey === s.row.key && e.slot === s.slot)]; return <tr key={s.key} className="border-t border-border"><td className="p-3">{s.row.categoryName}<p className="mt-1 text-xs text-muted-foreground">جایگاه {persianDigits(s.slot + 1)}{s.row.optional ? " · اختیاری" : ""}</p></td><td className="min-w-48 p-3"><Select label={`مدل ردیف ${s.ri + 1} جایگاه ${s.slot + 1}`} value={s.value.partModelId} onChange={partModelId => setDraft(s.key, { ...s.value, partModelId })}><option value="">انتخاب مدل</option>{s.models.map(m => <option key={m.id} value={m.id}>{m.partNumber} — {m.name}</option>)}</Select></td><td className="min-w-64 p-3"><div className="flex gap-2"><Input aria-label={`سریال ردیف ${s.ri + 1} جایگاه ${s.slot + 1}`} ref={node => { inputs.current[s.key] = node; }} dir="ltr" autoComplete="off" value={s.value.serial} onChange={e => setDraft(s.key, { ...s.value, selected: true, serial: e.target.value })} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); inputs.current[slots[index + 1]?.key ?? s.key]?.focus(); } }}/><Button type="button" variant="outline" aria-label={`دوربین ردیف ${s.ri + 1} جایگاه ${s.slot + 1}`} onClick={() => { setDraft(s.key, s.value); setCameraKey(s.key); }}><Camera size={18}/></Button></div>{match?.message && <p className={`mt-2 text-xs leading-7 ${match.level === "ERROR" ? "text-danger" : match.level === "WARNING" ? "text-warning" : match.level === "OK" ? "text-success" : "text-muted-foreground"}`}>{match.level === "OK" ? "✓ " : match.level === "WARNING" ? "⚠ " : ""}{match.message}{match.location && <a href={`/units/${match.location.id}`} className="mr-2 underline">مشاهده دستگاه</a>}</p>}{s.row.serialPolicy === "OPTIONAL" && <small>سریال اختیاری است؛ برای دریافت بدون سریال تیک ثبت را بزنید.</small>}</td><td className="p-3"><input type="checkbox" aria-label={`ثبت ردیف ${s.ri + 1} جایگاه ${s.slot + 1}`} checked={s.value.selected} onChange={e => setDraft(s.key, { ...s.value, selected: e.target.checked })}/></td></tr>; })}
-      {data.plan.rows.filter(r => r.serialPolicy === "NONE").map((row, index) => { const models = data.models.filter(m => modelAllowed(row, m)), count = row.quantity - active.filter(c => c.rowKey === row.key).length; if (count <= 0) return null; return <tr key={row.key} className="border-t border-border"><td className="p-3">{row.categoryName}<p className="text-xs">بدون سریال · {persianDigits(count)} عدد باقی‌مانده</p></td><td className="p-3"><Select label={`مدل بدون سریال ${index + 1}`} value={noneModels[row.key] ?? models.find(m => m.id === row.partModelId)?.id ?? models[0]?.id ?? ""} onChange={v => setNoneModels(current => ({ ...current, [row.key]: v }))}>{models.map(m => <option key={m.id} value={m.id}>{m.partNumber} — {m.name}</option>)}</Select></td><td className="p-3"><Input type="number" min={0} max={Math.min(count, 500)} aria-label={`تعداد دریافت ${row.categoryName}`} value={noneCounts[row.key] ?? 0} onChange={e => setNoneCounts(current => ({ ...current, [row.key]: Math.min(count, 500, Math.max(0, Math.trunc(Number(e.target.value)) || 0)) }))}/></td><td className="p-3"><input type="checkbox" aria-label={`دریافت بدون سریال ${row.categoryName}`} checked={(noneCounts[row.key] ?? 0) > 0} onChange={e => setNoneCounts(current => ({ ...current, [row.key]: e.target.checked ? Math.min(count, 500) : 0 }))}/></td></tr>; })}</tbody></table></div>
-      {!slots.length && !data.plan.rows.some(r => r.serialPolicy === "NONE" && r.quantity > active.filter(c => c.rowKey === r.key).length) && <p className="text-sm text-muted-foreground">جایگاه خالی برای دریافت قطعه وجود ندارد؛ از عملیات قطعات نصب‌شده استفاده کنید.</p>}
-      <Field label="یادداشت ثبت قطعات"><Input value={reason} minLength={3} onChange={e => setReason(e.target.value)}/></Field>{checkError && <p role="alert" className="text-sm text-warning">بررسی لحظه‌ای در دسترس نیست؛ هنگام ثبت، تمام سریال‌ها دوباره بررسی می‌شوند.</p>}<Button type="submit" disabled={checking || !entries.length || entries.length > 500 || reason.trim().length < 3 || entries.some(e => !e.partModelId || !e.serial && data.plan.rows.find(r => r.key === e.rowKey)?.serialPolicy === "REQUIRED") || matches.some(m => m.level === "ERROR")}>{checking ? "در حال بررسی سریال‌ها…" : "ثبت قطعات دستگاه"}</Button></fieldset></form>}
-      <section className="panel min-w-0 space-y-4 p-5"><h3 className="font-bold">قطعات نصب‌شده</h3><div className="overflow-x-auto"><table className="w-full text-right text-sm"><thead><tr>{["قطعه / مدل", "سریال", "تست", "ثبت‌کننده / تاریخ", "عملیات"].map(label => <th key={label} className="p-3">{label}</th>)}</tr></thead><tbody>{active.map(c => { const snapshot = c.snapshot as { categoryName: string; partNumber: string; requiresTest: boolean }; return <tr key={c.id} className="border-t border-border"><td className="p-3">{snapshot.categoryName}<p dir="ltr">{snapshot.partNumber}</p></td><td className="p-3">{c.physicalPart ? <a dir="ltr" className="text-primary underline" href={`/serials?serial=${encodeURIComponent(c.physicalPart.serial)}`}>{c.physicalPart.serial}</a> : "بدون سریال"}</td><td className="p-3">{c.physicalPart?.testedPart?.result === "PASS" ? <span className="text-success">✓ تست تأییدشده</span> : snapshot.requiresTest ? <span className="text-warning">⚠ سابقه تست ندارد</span> : "نیاز ندارد"}</td><td className="p-3">{c.installedBy.displayName}<p className="mt-1 text-xs">{jalaliDate(c.installedAt)}</p></td><td className="p-3"><div className="flex flex-wrap gap-2">{data.canManage && !locked && !stopped && <Button type="button" variant="outline" disabled={busy} onClick={() => setOperation({ component: c, action: "CORRECT" })}>اصلاح</Button>}{data.canReplace && !stopped && <><Button type="button" variant="outline" disabled={busy} onClick={() => setOperation({ component: c, action: "REPLACE" })}>تعویض</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setOperation({ component: c, action: "REMOVE" })}>خروج</Button></>}</div></td></tr>; })}</tbody></table></div>{!active.length && <p className="text-sm text-muted-foreground">هنوز قطعه‌ای نصب نشده است.</p>}</section>
-      {data.components.some(c => c.removedAt) && <details className="panel p-5"><summary className="cursor-pointer font-bold">سوابق قطعات خارج‌شده</summary><ul className="mt-4 space-y-3">{data.components.filter(c => c.removedAt).map(c => <li key={c.id} className="rounded-xl border border-border p-3 text-sm leading-8">{c.physicalPart ? <a dir="ltr" className="text-primary underline" href={`/serials?serial=${encodeURIComponent(c.physicalPart.serial)}`}>{c.physicalPart.serial}</a> : <span>بدون سریال</span>} · خروج: {jalaliDate(c.removedAt!)} · {c.removedBy?.displayName}<p>{c.removalReason}</p>{c.replacedBy && <p>نصب جایگزین ثبت شده است.</p>}</li>)}</ul></details>}
-      {data.changes.some(c => c.status !== "PENDING") && <details className="panel space-y-3 p-5"><summary className="cursor-pointer font-bold">سوابق تصمیم‌های تغییر LOM</summary>{data.changes.filter(c => c.status !== "PENDING").map(c => <article key={c.id} className="space-y-2 rounded-xl border border-border p-4 text-sm leading-8"><p>{c.status === "APPROVED" ? `تأییدشده؛ نسخه ${persianDigits(c.approvedVersion ?? 0)}` : "ردشده"} · {c.decidedBy?.displayName} · {c.decidedAt && jalaliDate(c.decidedAt)}</p><p>درخواست‌کننده: {c.requestedBy.displayName}</p><p>{c.reason}</p><p>{c.decisionNote}</p><details><summary className="cursor-pointer">لیست قطعات این درخواست</summary><ul>{(c.rows as unknown as { categoryName: string; partNumber: string; quantity: number }[]).map((r, i) => <li key={i}>{r.categoryName} · {r.partNumber || "متغیر"} · تعداد {persianDigits(r.quantity)}</li>)}</ul></details></article>)}</details>}
-      {operation && <ComponentAction data={data} component={operation.component} action={operation.action} busy={busy} run={run} close={() => setOperation(null)}/>}
-    </>}{cameraKey && <CameraScanner onScan={onScan} onClose={() => setCameraKey(null)}/>}
-  </div>;
-}
-function DecisionForm({ busy, decide }: { busy: boolean; decide: (decision: string, note: string) => Promise<void> }) {
-  const [note, setNote] = useState(""); return <div className="space-y-3"><Field label="یادداشت تصمیم مدیر"><Input value={note} minLength={3} onChange={e => setNote(e.target.value)} disabled={busy}/></Field><div className="flex gap-3"><Button type="button" disabled={busy || note.trim().length < 3} onClick={() => void decide("APPROVE", note).catch(() => {})}>تأیید تغییر</Button><Button type="button" variant="outline" disabled={busy || note.trim().length < 3} onClick={() => void decide("REJECT", note).catch(() => {})}>رد درخواست</Button></div></div>;
+
+  const serialHref="/units/"+unitId+"?tab=parts&entry=serial";
+  const active=new Map(data?.components.filter(c=>!c.removedAt).map(c=>[c.rowKey+":"+c.slot,c]));
+  const rows=data?.plan.rows.flatMap(row=>Array.from({length:row.quantity},(_,slot)=>{
+    const key=row.key+":"+slot;
+    const component=active.get(key);
+    const snapshot=component?.snapshot as {node?:PartNode;partNumber?:string;partName?:string}|undefined;
+    const node=snapshot?.node??row.node??suggestedNode(row.quantity,slot);
+    const {name,number}=modelDisplay(row,snapshot);
+    return {key,slot,row,component,node,name:name||row.categoryName,model:number};
+  }))??[];
+  const groups = new Map<string, typeof rows>();
+  for (const item of rows) {
+    const id = JSON.stringify([item.row.key, item.name, item.model]);
+    const group = groups.get(id);
+    if (group) group.push(item);
+    else groups.set(id, [item]);
+  }
+  const pending=data?.stagePending || data?.changes.some(c=>c.status==="PENDING" && c.baseVersion===data.plan.version);
+  useEffect(()=>{
+    if(!pending || busy)return;
+    const refresh=()=>{if(!document.hidden)void load().catch(e=>setError(e.message));};
+    const timer=setInterval(refresh,30000);
+    window.addEventListener("focus",refresh);
+    return ()=>{clearInterval(timer);window.removeEventListener("focus",refresh);};
+  },[pending,busy,load]);
+  return <section className="panel min-w-0 space-y-4 p-3 sm:p-5 [&>div[role=region]]:rounded-xl [&>div[role=region]]:border [&>div[role=region]]:border-border">
+    {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+    {notice && <Toast message={notice}/>}
+    {!data && !error && <LoadingState message="در حال دریافت قطعات دستگاه…"/>}
+    {data && (editing ?
+      <PlanEditor data={data.draft ? {...data,plan:{...data.plan,rows:data.draft.rows}} : data} busy={busy} save={async body => {
+        const draft = body.rows.length>0 && !body.approve && !locked && !["WAREHOUSE","DELIVERED"].includes(data.unit.status);
+        await run("/api/assembly/units/"+unitId+"/plan",{...body,draft});
+        if(draft || body.approve && !locked) window.location.assign(serialHref); else setEditing(false);
+
+      }} cancel={()=>setEditing(false)}/> : <>
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <span className="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary"><List size={21} aria-hidden/></span>
+          <div><h2 className="text-lg font-bold">لیست قطعات دستگاه</h2>
+            <p className="mt-1 text-[10px] tracking-widest text-muted-foreground">LOM</p>
+          </div>
+        </div>
+        <div className="ms-auto flex flex-wrap items-center gap-3">
+        {pending && <span role="status" className="rounded-full bg-amber-100 px-3 py-1 text-xs text-amber-950">در انتظار تأیید</span>}
+        {data.canManage && !stopped && !pending && <div className="flex gap-2">
+          <Button compact disabled={busy || !!Object.keys(edits).length} onClick={()=>setEditing(true)}><Pencil size={15} aria-hidden/>ویرایش قطعات</Button>
+
+        </div>}
+          <span className="rounded-lg bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary">{persianDigits(groups.size)} مورد</span>
+        </div>
+      </header>
+      <PaginatedTable showAll key={unitId} className="w-full min-w-[640px] text-right text-sm [&_td]:px-4 [&_td]:py-2.5 [&_th]:px-4 [&_th]:py-3"
+        head={<thead className="whitespace-nowrap border-b border-border bg-indigo-50/60 text-xs text-slate-600 [&_th]:font-medium">
+          <tr><th scope="col">نام قطعه</th><th scope="col" className="text-left">پارت نامبر</th>
+            <th scope="col" className="w-20 text-center">تعداد</th><th scope="col" className="text-left">سریال‌ها</th></tr>
+        </thead>}
+        rows={Array.from(groups, ([id, items]) => {
+          const {name,model,row} = items[0];
+          const noSerial = row.serialPolicy==="NONE" && items.every(i=>!i.component?.physicalPart?.serial);
+          return <tr key={id} className="border-b border-border last:border-0 even:bg-slate-50/60 transition-colors hover:bg-primary/5 focus-within:bg-primary/5">
+            <th scope="row" className="font-medium"><bdi>{name}</bdi></th>
+            <td dir="ltr" className="text-left font-mono text-[13px] text-muted-foreground"><bdi>{partNumberText(model)}</bdi></td>
+            <td className="text-center">{persianDigits(items.length)}</td>
+            <td className="text-left">
+              {noSerial ? <span className="text-xs text-muted-foreground">فاقد شماره سریال</span> : items.map((item,index)=>{
+                const {component:c,key,node}=item, serial=c?.physicalPart?.serial;
+                const title=name+(items.length>1?" "+persianDigits(index+1):"");
+                const test=c?.physicalPart?.testedPart||c?.testVerified;
+                const status=serial?(test?"ثبت‌شده · تست شده":"ثبت‌شده · تست نشده"):"ثبت نشده";
+                return <div key={key} className="flex min-h-6 items-center justify-end gap-2">
+                  {data.unit.dual&&<bdi className="whitespace-nowrap rounded bg-muted px-1.5 text-xs">{nodeLabels[node]}</bdi>}
+                  {Object.hasOwn(edits,key)?null:serial?<a aria-label={serial} title={status} className="inline-flex items-center gap-2 font-mono text-[13px] text-slate-700 hover:text-primary hover:underline" href={"/serials?serial="+encodeURIComponent(serial)}>
+                    <span className={test?"size-1.5 rounded-full bg-success":"size-1.5 rounded-full bg-amber-500"}><span className="sr-only">{status}</span></span><bdi>{serial}</bdi>
+                  </a>:<span title={status} className="text-muted-foreground">—</span>}
+              {row.serialPolicy!=="NONE" && data.canManage && (Object.hasOwn(edits,key) ?
+                <form className="mt-1 flex items-center gap-1" onSubmit={async e=>{
+                  e.preventDefault();
+                  if(busy)return;
+                  try {
+                    const value=serialSchema.parse(edits[key]);
+                    if(c)await run("/api/assembly/components/"+c.id,{expectedRevision:data.unit.revision,action:"CORRECT",partModelId:c.partModelId,serial:value,reasonCode:"SCAN_CORRECTION",reason:"اصلاح سریال قطعه",disposition:"FREE"});
+                    else await run("/api/assembly/units/"+unitId+"/install",{expectedRevision:data.unit.revision,entries:[{rowKey:row.key,slot:item.slot,partModelId:row.partModelId,serial:value,node:data.unit.dual?node:undefined}]});
+                    closeEdit(key);
+                  }catch{/* run displays the error */}
+                }}>
+                  <input autoFocus aria-invalid={!!edits[key]&&!serialSchema.safeParse(edits[key]).success} disabled={busy} dir="ltr" aria-label={"سریال "+title} className="h-9 w-40 rounded-md border px-2 text-sm" value={edits[key]}
+                    onKeyDown={e=>{if(e.key==="Escape")closeEdit(key);}}
+                    onChange={e=>setEdits({...edits,[key]:e.target.value})}/>
+                  <button className="inline-flex items-center gap-1 rounded-lg bg-primary px-2 py-1.5 text-xs text-white transition-colors hover:bg-primary/90 disabled:opacity-50" aria-label="ذخیره سریال" disabled={busy||!serialSchema.safeParse(edits[key]).success||serialSchema.safeParse(edits[key]).data===serial}><Check size={14}/>ذخیره</button>
+                  <button type="button" disabled={busy} className="p-2" aria-label="انصراف" onClick={()=>closeEdit(key)}><X size={16}/></button>
+                  {edits[key]&&!serialSchema.safeParse(edits[key]).success&&<small role="alert" className="text-danger">سریال معتبر نیست.</small>}
+                </form> :
+                <button type="button" className="ms-1 inline-flex size-7 items-center justify-center rounded-lg align-middle text-primary transition-colors hover:bg-primary/10 hover:text-primary disabled:opacity-40"
+                  aria-label={"ویرایش سریال "+title} disabled={busy||locked||stopped||pending}
+                  onClick={()=>{if(!c && !row.partModelId){if(Object.keys(edits).length){setError("ابتدا ویرایش سریال‌ها را ذخیره یا لغو کنید.");return;}setEditing(true);return;}setEdits({...edits,[key]:serial??""});}}><Pencil size={14}/></button>)}
+                </div>;
+              })}
+            </td>
+          </tr>;
+        })}/>
+      {!rows.length&&<p className="p-4 text-center text-sm text-muted-foreground">قطعه‌ای برای این دستگاه تعریف نشده است.</p>}
+
+
+    </>)}
+  </section>;
 }

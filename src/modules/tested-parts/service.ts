@@ -1,3 +1,5 @@
+import { accountAccess } from "@/modules/auth/access";
+import { sortDirection } from "@/lib/list-sort";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
@@ -15,7 +17,7 @@ export async function testedMutation<T>(permission: Permission, work: (tx: Prism
   return getDb().$transaction(async tx => {
     await transactionLock(tx, "atlas:admin-write");
     const user = await tx.user.findUnique({ where: { id: actor.id }, include: { roles: { include: { role: true } } } });
-    if (!user?.active || !user.roles.some(r => r.role.permissions.includes(permission))) throw new AppError("دسترسی شما تغییر کرده است؛ اطلاعات را تازه کنید.", 403);
+    if (!user?.active || !accountAccess(user).permissions.includes(permission)) throw new AppError("دسترسی شما تغییر کرده است؛ اطلاعات را تازه کنید.", 403);
     await setAuditActor(tx, actor.id);
     return work(tx, actor.id);
   }, { timeout: 60000 });
@@ -23,8 +25,8 @@ export async function testedMutation<T>(permission: Permission, work: (tx: Prism
 export async function testedOptions() {
   const actor = await requireActor(); const db = getDb();
   const [categories, models, users] = await Promise.all([
-    db.partCategory.findMany({ orderBy: { name: "asc" } }),
-    db.partModel.findMany({ orderBy: { partNumber: "asc" } }),
+    db.partCategory.findMany({ select:{id:true,name:true,active:true,serialPolicy:true}, orderBy: { name: "asc" } }),
+    db.partModel.findMany({ select:{id:true,name:true,categoryId:true,partNumber:true,active:true}, orderBy: { partNumber: "asc" } }),
     db.user.findMany({ select: { id: true, displayName: true }, orderBy: { displayName: "asc" } }),
   ]);
   return { categories, models, users, canManage: actor.permissions.includes("tested-parts.manage"), canStatus: actor.permissions.includes("tested-parts.status") };
@@ -77,7 +79,7 @@ export async function changePart(id: string, input: unknown) {
     // Revalidate both grants for requests that combine serial and status changes.
     if (data.serial !== undefined && data.status !== undefined) {
       const user = await tx.user.findUnique({ where: { id: actorId }, include: { roles: { include: { role: true } } } });
-      if (!user?.roles.some(r => r.role.permissions.includes("tested-parts.status"))) throw new AppError("دسترسی تغییر وضعیت ندارید.", 403);
+      if (!user?.active || !accountAccess(user).permissions.includes("tested-parts.status")) throw new AppError("دسترسی تغییر وضعیت ندارید.", 403);
     }
     const part = await tx.testedPart.findUnique({ where: { id } });
     if (!part) throw new AppError("قطعه پیدا نشد.", 404);
@@ -98,7 +100,7 @@ export async function changePart(id: string, input: unknown) {
     return after;
   });
 }
-const includePart = { installedUnit: { select: { orderId: true, customer: { select: { name: true } } } }, partModel: { include: { category: true } }, batch: { select: { id: true, code: true } }, createdBy: { select: { id: true, displayName: true } } } satisfies Prisma.TestedPartInclude;
+const includePart = { installedUnit: { select: { identifierSequence:true, orderId: true, customer: { select: { name: true } } } }, partModel: { include: { category: true } }, batch: { select: { id: true, code: true } }, createdBy: { select: { id: true, displayName: true } } } satisfies Prisma.TestedPartInclude;
 export function testedWhere(input: unknown) {
   const filters = listSchema.parse(input);
   const where: Prisma.TestedPartWhereInput = {
@@ -111,10 +113,28 @@ export function testedWhere(input: unknown) {
 export async function listTestedParts(input: unknown, exportAll = false) {
   await requireActor(); const { filters, where } = testedWhere(input); const db = getDb();
   return db.$transaction(async tx => {
-    const total = await tx.testedPart.count({ where });
+    const counts = await tx.testedPart.count({ where, select: { _all: true, installedUnitId: true } });
+    const total = counts._all;
     if (exportAll && total > 20000) throw new AppError("برای خروجی بیش از ۲۰۰۰۰ قطعه، فیلتر دقیق‌تری انتخاب کنید.");
-    const items = await tx.testedPart.findMany({ where, include: includePart, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: exportAll ? 0 : (filters.page - 1) * 50, take: exportAll ? 20000 : 50 });
-    return { total, page: filters.page, pageSize: 50, items };
+    const productionId = sortDirection(filters.sort, "productionId");
+    const testedAt = sortDirection(filters.sort, "testedAt");
+    const skip = exportAll ? 0 : (filters.page - 1) * filters.pageSize;
+    const take = exportAll ? 20000 : filters.pageSize;
+    // Keep uninstalled parts last even on descending PostgreSQL sorts.
+    const assigned = counts.installedUnitId;
+    const items = await tx.testedPart.findMany({
+      where: productionId ? { AND: [where, { installedUnitId: { not: null } }] } : where,
+      include: includePart, skip, take,
+      orderBy: productionId ? [{ installedUnit: { identifierSequence: productionId } }, { id: "asc" }]
+        : testedAt ? [{ testedAt }, { id: "asc" }] : [{ createdAt: "desc" }, { id: "asc" }],
+    });
+    if (productionId && assigned < total && skip + take > assigned) {
+      items.push(...await tx.testedPart.findMany({
+        where: { AND: [where, { installedUnitId: null }] }, include: includePart,
+        orderBy: { id: "asc" }, skip: Math.max(0, skip - assigned), take: take - items.length,
+      }));
+    }
+    return { total, page: filters.page, pageSize: filters.pageSize, items };
   }, { isolationLevel: "RepeatableRead" });
 }
 export async function testedDetail(id: string) {

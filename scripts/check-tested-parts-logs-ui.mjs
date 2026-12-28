@@ -20,10 +20,14 @@ try {
     return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><html lang="fa" dir="rtl"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body><div id="root"></div></body></html>`});
   });
   await page.goto('http://atlas.test');await page.addScriptTag({path:bundle});
-  await page.getByLabel('قطعه',{exact:true}).selectOption('cpu');await page.getByLabel('مدل قطعه',{exact:true}).selectOption('cpu1');await page.getByLabel('تعداد قطعات',{exact:true}).fill('2');
+  for (const [label,id] of [['قطعه','cpu'],['مدل قطعه','cpu1']]){
+    await page.getByRole('combobox',{name:label,exact:true}).click();
+    await page.locator('[role="option"][data-value="'+id+'"]').click();
+  }
+  await page.getByLabel('تعداد قطعات',{exact:true}).fill('2');
   await expect(page.getByText(/پس از هر اسکن Enter/)).toHaveCount(0);
   await page.getByLabel('سریال ردیف 1',{exact:true}).fill('SERIAL-1');await page.getByLabel('سریال ردیف 2',{exact:true}).fill('SERIAL-2');
-  const first=page.getByLabel('لاگ ردیف 1',{exact:true}),second=page.getByLabel('لاگ ردیف 2',{exact:true});await expect(first).toBeVisible();await expect(second).toBeVisible();await expect(first).toHaveAttribute('type','file');await expect(second).toHaveAttribute('type','file');
+  const first=page.getByLabel('لاگ ردیف 1',{exact:true}),second=page.getByLabel('لاگ ردیف 2',{exact:true});for(const n of [1,2])await expect(page.getByRole('button',{name:new RegExp('برای لاگ ردیف '+n)})).toBeVisible();await expect(first).toHaveAttribute('type','file');await expect(second).toHaveAttribute('type','file');
   await second.setInputFiles({name:'second.log',mimeType:'text/plain',buffer:Buffer.from('test log')});await page.screenshot({path:path.join(dir,'desktop.png'),fullPage:true});
   await page.getByRole('button',{name:'ثبت نهایی گروه',exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.saved?.id)).toBe('batch');
   expect(uploads).toEqual([{path:'/api/tested-parts/parts/part-2/files',name:'second.log',content:'test log'}]);
