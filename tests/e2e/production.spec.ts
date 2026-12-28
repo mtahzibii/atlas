@@ -63,6 +63,8 @@ test("@db ORD: customer must be registered with a system code before ordering",a
 test("@db ORD/UNIT: manager wizard, same-order DAE, order forms, snapshots and pause/resume", async ({ page }, testInfo) => {
   test.setTimeout(180000); await login(page.request, "manager", process.env.SEED_DEMO_PASSWORD!); const tag = randomUUID().slice(0, 8).toUpperCase(), f = await fixture(page.request, tag);
   await page.goto("/orders"); await page.getByRole("button", { name: "سفارش جدید", exact: true }).click();
+  await expect(page.locator(".atlas-order-form").locator("label").filter({hasText:"هدف تولید"})).toHaveCSS("font-size","12px");
+  await expect(page.getByLabel("هدف تولید", { exact: true })).toHaveCSS("font-size","13px");
   await expect(page.getByLabel("نام مشتری", { exact: true })).toHaveCount(0);
   await page.getByLabel("هدف تولید", { exact: true }).selectOption(f.purpose.id);
   await page.getByRole("combobox",{name:"نام مشتری",exact:true}).click();await page.getByRole("searchbox",{name:"جستجو در نام مشتری",exact:true}).fill(f.customerA.name);await page.locator('[role="option"][data-value="'+f.customerA.id+'"]').click();
@@ -90,6 +92,16 @@ test("@db ORD/UNIT: manager wizard, same-order DAE, order forms, snapshots and p
   const listingResponse = await page.request.get(`/api/production/orders?q=${encodeURIComponent(identifiers[0])}`); expect(listingResponse.status()).toBe(200);
   const listing = await listingResponse.json(); expect(listing.items.map((item: { id: string }) => item.id)).toContain(created.id);
   const orderId = created.id; const order = await (await page.request.get(`/api/production/orders/${orderId}`)).json(); expect(order.units.map((u: { identifier: string }) => u.identifier)).toEqual(identifiers); expect(order.files).toHaveLength(1);
+  await page.goto(`/orders/${orderId}`);
+  const history=page.locator("details").filter({has:page.locator("summary").filter({hasText:"تاریخچه سفارش و دستگاه‌ها"})});
+  await expect(history.locator("summary")).toBeVisible();
+  await expect(history).toHaveJSProperty("open",false);
+  await expect(history.locator("ol")).not.toBeVisible();
+  await history.locator("summary").click();
+  await expect(history).toHaveJSProperty("open",true);
+  await expect(history.locator("ol")).toBeVisible();
+  await history.locator("summary").click();
+  await expect(history).toHaveJSProperty("open",false);
   const download = await page.request.get(`/api/production/files/${order.files[0].id}`); expect(await download.body()).toEqual(file); expect(order.files[0].sha256).toBe(createHash("sha256").update(file).digest("hex"));
   const dpe = order.units.find((u: { unitType: string }) => u.unitType === "DPE");
   await page.goto(`/units/${dpe.id}`); await expect(page.getByRole("heading", { name: dpe.identifier, exact: true })).toBeVisible(); await expect(page.getByRole("link", { name: /^E[12] · EN-/ })).toHaveCount(2);

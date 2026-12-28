@@ -13,7 +13,9 @@ The interface uses Tailwind CSS, local Vazirmatn Variable, and RTL-first layouts
 | Border | `#e2e8f0` | Subtle separation |
 | Foreground | `#182230` | Main text |
 
-Use `text-sm` for normal controls, `text-xs` for supporting labels, `text-base` for card headings, `text-2xl` or `text-3xl` for page titles and key metrics. Prefer medium-weight labels and bold headings. Avoid Latin letter-spacing applied to Persian text.
+Use `text-sm` for normal controls, 12px medium-weight captions for field labels, `text-base` for card headings, and `text-2xl` or `text-3xl` for page titles and key metrics. Inline checkbox and radio labels keep their normal readable size. The order creation and preview flow uses a compact 13px body/control scale and 16px section headings while preserving control hit areas. Avoid Latin letter-spacing applied to Persian text.
+
+Use plain metadata grids with subtle section dividers for order summaries instead of separate boxes around every field. Keep long histories collapsed by default and use a descriptive accordion summary with a count. Display saved stage notes as compact labeled text, allowing multiline content to wrap.
 
 ## Shared components
 

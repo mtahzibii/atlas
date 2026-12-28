@@ -42,6 +42,25 @@ button,[data-ui-button="true"]{font-size:13px}
 @keyframes login-glow{0%,100%{opacity:.55;transform:scale(.96)}50%{opacity:1;transform:scale(1.06)}}
 @keyframes login-grid{from{background-position:0 0}to{background-position:48px 48px}}
 @keyframes login-dot-pulse{0%,100%{opacity:.7;transform:scale(.85)}50%{opacity:1;transform:scale(1.35)}}
+/* Shared field labels: separate captions from values, preserve inline choice labels. */
+label:not(.sr-only):not(:has(input[type="checkbox"], input[type="radio"])) {
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 500;
+}
+.atlas-order-form {
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.5;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5;
+  --text-xl: 1.125rem;
+  --text-xl--line-height: 1.5;
+  font-size: 13px;
+}
+.atlas-order-form input:not([type="checkbox"]):not([type="radio"]):not(dialog *),
+.atlas-order-form select:not(dialog *),
+.atlas-order-form button[role="combobox"],
+.atlas-order-form textarea { font-size: 13px; }
 /* Compact filter controls only; registration and editing forms retain their normal size. */
 .atlas-filter label:not(dialog *) { font-size:12px; line-height:1.45; }
 .atlas-filter input:not([type="checkbox"]):not([type="radio"]):not(dialog *), .atlas-filter select:not(dialog *), .atlas-filter button[role="combobox"]:not(dialog *) { min-height: 34px; height: 34px; font-size:12px; border-radius:7px; }
